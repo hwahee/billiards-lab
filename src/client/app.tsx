@@ -11,6 +11,7 @@ import { BrowserRouter, Link, Navigate, Outlet, Route, Routes } from 'react-rout
 
 import { isRetryableError } from './api/http';
 import { AccountControls } from './auth/account-controls';
+import { LOGO, resolveBrand } from './brand';
 import { LocaleProvider, useI18n } from './i18n/locale-context';
 import { BilliardsPage } from './pages/billiards-page';
 import { DesignSystemPage } from './pages/design-system-page';
@@ -19,7 +20,9 @@ import { NotFoundPage } from './pages/not-found-page';
 import { SignInFailedPage } from './pages/sign-in-failed-page';
 import { TESTID } from './testing/testids';
 import { ThemeProvider } from './theme/theme-context';
+import { BrandLogo, brandClass } from './ui/brand-logo';
 import { Footer } from './ui/footer';
+import { useBrandCollapse } from './ui/use-brand-collapse';
 import { OverlayProvider } from './ui/overlay';
 
 const queryClient = new QueryClient({
@@ -34,17 +37,30 @@ const queryClient = new QueryClient({
 
 function Header() {
   const { t } = useI18n();
+  const brand = resolveBrand(t('app.title'), t('app.tagline'), LOGO);
+  const { ref, collapsed } = useBrandCollapse(!!LOGO, brand.title + brand.tagline);
 
   return (
     <header className="app-header" data-testid={TESTID.app.header}>
-      <div className="app-header__brand">
-        {/* With no nav row, the service name is the way home (billiards) from any page. */}
-        <h1 className="app-header__title">
-          <Link to="/" data-testid={TESTID.app.homeLink}>
-            {t('app.title')}
+      <div ref={ref} className={brandClass(!!LOGO, collapsed)}>
+        {/* Decorative: the title link beside it is the way home for keyboards
+            and screen readers. */}
+        {LOGO && (
+          <Link to="/" className="brand__logo" tabIndex={-1} aria-hidden="true">
+            <BrandLogo />
           </Link>
-        </h1>
-        <p className="app-header__tagline muted">{t('app.tagline')}</p>
+        )}
+        <div className="brand__text">
+          {/* With no nav row, the service name is the way home (billiards) from any page. */}
+          <h1 className="app-header__title">
+            <Link to="/" data-testid={TESTID.app.homeLink}>
+              <span className={brand.titleVisible ? undefined : 'visually-hidden'}>
+                {brand.title}
+              </span>
+            </Link>
+          </h1>
+          {brand.tagline && <p className="app-header__tagline muted">{brand.tagline}</p>}
+        </div>
       </div>
 
       {/* Signing in stays up here; the preference switches that used to share

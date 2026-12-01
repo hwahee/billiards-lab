@@ -74,6 +74,17 @@ export const TESTID = {
     aimHudPower: 'billiards.aim-hud.power',
     hudHint: 'billiards.hud.hint',
   },
+  uploads: {
+    section: 'uploads.section',
+    guestHint: 'uploads.guest-hint',
+    input: 'uploads.input',
+    uploading: 'uploads.uploading',
+    error: 'uploads.error',
+    list: 'uploads.list',
+    item: (id: string) => `uploads.item.${id}`,
+    itemLink: (id: string) => `uploads.item.${id}.link`,
+    itemDelete: (id: string) => `uploads.item.${id}.delete`,
+  },
   home: {
     page: 'home.page',
     chat: {

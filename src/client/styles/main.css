@@ -152,8 +152,47 @@ a {
   border-bottom: var(--border-width) solid var(--color-border);
 }
 
-.app-header__brand {
-  margin-right: auto;
+/* Header and footer identity: [logo] [title over tagline]. The logo column is
+   absent without a logo; a hidden title is out of flow, so the text column
+   then holds nothing and takes no space. */
+.brand {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Takes the room the controls leave (never wraps below them); its width must
+   not depend on its text — use-brand-collapse measures against it. */
+.app-header .brand,
+.app-footer__identity .brand {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* With a logo the text stays on one line; when it does not fit, only the logo
+   remains and the text is hidden visually (same recipe as .visually-hidden). */
+.brand--logo .brand__text {
+  white-space: nowrap;
+}
+
+.brand--collapsed .brand__text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.brand__logo {
+  display: flex;
+  flex: none;
+}
+
+.brand__text {
+  display: flex;
+  flex-direction: column;
 }
 
 .app-header__title {
@@ -1265,6 +1304,94 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
   }
 }
 
+/* Todos, then the upload demo, stacked in the first column. */
+.home-layout__main {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+/* ── Upload demo ──────────────────────────────────────────────────────────── */
+.uploads {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.uploads > h2,
+.uploads > p {
+  margin: 0;
+}
+
+.uploads__picker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.uploads__picker .field__input {
+  flex: 1;
+  min-width: 0;
+}
+
+.uploads__status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.uploads__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.uploads__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-surface);
+}
+
+.uploads__thumb {
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  object-fit: cover;
+  border-radius: var(--radius-control);
+  background: var(--color-bg);
+}
+
+.uploads__thumb--file {
+  display: grid;
+  place-items: center;
+  color: var(--color-text-muted);
+  border: var(--border-width) solid var(--color-border);
+}
+
+.uploads__meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--font-size-sm);
+}
+
+.uploads__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ── Chat box (the home page's drawing of a chat room) ────────────────────── */
 .chat-panel {
   display: flex;
@@ -2066,4 +2193,22 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
 .billiards-group .checkbox__input:checked + .checkbox__label {
   text-decoration: none;
   color: var(--color-text);
+}
+
+/* Service logo (src/client/brand.ts) beside the title, header and footer. */
+.brand-logo {
+  height: 2.5rem;
+  width: auto;
+}
+
+.brand-logo--dark {
+  display: none;
+}
+
+:root[data-theme='dark'] .brand-logo--light {
+  display: none;
+}
+
+:root[data-theme='dark'] .brand-logo--dark {
+  display: inline;
 }
