@@ -6,8 +6,8 @@
  * Interpolation uses `{name}` placeholders, resolved by `translate()`.
  */
 export const en = {
-  'app.title': 'Bun Fullstack Boilerplate',
-  'app.tagline': 'React · Bun · Bun server monorepo starter',
+  'app.title': 'Billiards Lab',
+  'app.tagline': 'Deterministic carom and pool simulation',
 
   'nav.todos': 'Todos',
   'nav.designSystem': 'Design System',

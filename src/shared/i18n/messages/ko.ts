@@ -2,8 +2,8 @@ import type { MessageKey } from './en';
 
 /** Korean catalog. Must define exactly the keys of the English catalog. */
 export const ko: Record<MessageKey, string> = {
-  'app.title': 'Bun 풀스택 보일러플레이트',
-  'app.tagline': 'React · Bun · Bun server 모노레포 스타터',
+  'app.title': '당구 실험실',
+  'app.tagline': '결정론적 캐롬·포켓볼 시뮬레이션',
 
   'nav.todos': '할 일',
   'nav.designSystem': '디자인 시스템',
