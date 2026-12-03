@@ -14,6 +14,7 @@ import { apiFallbackRoutes } from './routes/api-fallback';
 import { authRoutes } from './routes/auth';
 import { billiardsRoutes } from './routes/billiards';
 import { chatMessageRoutes } from './routes/chat';
+import { fileCollectionRoutes, fileContentRoute, fileItemRoutes } from './routes/files';
 import { livenessRoute, readinessRoute, type AppState } from './routes/health';
 import { sitemapRoute } from './routes/sitemap';
 import { todoCollectionRoutes, todoItemRoutes } from './routes/todos';
@@ -43,6 +44,8 @@ export function buildApp(container: Container, state: AppState) {
       '/api/todos/:id': todoItemRoutes(container, deps),
       '/api/billiards': billiardsRoutes(container, deps),
       '/api/chat/rooms/:roomId/messages': chatMessageRoutes(container, deps),
+      '/api/files': fileCollectionRoutes(container, deps),
+      '/api/files/:id': fileItemRoutes(container, deps),
       ...(container.config.authDriver === 'oidc' ? authRoutes(container, deps) : {}),
       /** Unknown API paths/methods → JSON 404, never the SPA's index.html. */
       '/api/*': apiFallbackRoutes(deps),
@@ -52,6 +55,8 @@ export function buildApp(container: Container, state: AppState) {
        * part of the application API.
        */
       '/sitemap.json': sitemapRoute(deps),
+      /** Uploaded files' bytes — the origin a CDN pulls from (routes/files.ts). */
+      '/files/:name': fileContentRoute(container, deps),
       /** WebSocket endpoint: pushes `{action, todoId}` on every todo change. */
       '/ws': (req: Bun.BunRequest<'/ws'>, server: Bun.Server<SocketData>) =>
         server.upgrade(req, { data: { kind: 'todos' } })

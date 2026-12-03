@@ -17,10 +17,22 @@ export class UnauthorizedError extends Error {
   }
 }
 
-/** The caller is known but not allowed to do this right now (e.g. not their turn). */
+/**
+ * The caller is known, and this is not theirs to do (e.g. deleting someone
+ * else's file, or striking when it is not their turn). `reason` only shows up
+ * in the message for logs and tests; the client sees the generic 403.
+ */
 export class ForbiddenError extends Error {
-  constructor(readonly reason: string) {
-    super(`forbidden: ${reason}`);
+  constructor(readonly reason?: string) {
+    super(reason ? `forbidden: ${reason}` : 'not allowed');
     this.name = 'ForbiddenError';
+  }
+}
+
+/** The request body is larger than the server accepts. */
+export class PayloadTooLargeError extends Error {
+  constructor(readonly maxBytes: number) {
+    super(`payload larger than ${maxBytes} bytes`);
+    this.name = 'PayloadTooLargeError';
   }
 }
