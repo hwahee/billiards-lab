@@ -1,3 +1,7 @@
 # Prettier enforces LF (endOfLine: lf, its default); autocrlf checkouts on Windows
 # would flip working trees to CRLF and fail the format gate. Force LF everywhere.
 * text=auto eol=lf
+
+# Downstreams own README.md: merging the boilerplate keeps their copy. The `ours` driver is
+# registered only in downstream clones (scripts/git-setup.ts); without it git merges normally.
+README.md merge=ours
