@@ -20,6 +20,12 @@
 - 이 저장소가 보일러플레이트에서 출발한 다운스트림이라면, 업스트림 변경을 머지한 뒤
   [docs/upgrade-guides/](docs/upgrade-guides/README.md)에서 아직 적용하지 않은 가이드를 찾아 끝까지 따릅니다.
   가이드의 "사람에게 확인할 결정"은 스스로 정하지 않습니다.
+- 다운스트림의 `README.md`는 다운스트림 소유입니다. 업스트림을 **merge**하면 `.gitattributes`의 `merge=ours`로
+  다운스트림 쪽이 남습니다(드라이버는 `bun install`이 다운스트림 클론에만 등록, `scripts/git-setup.ts`).
+  그래도 README가 충돌하면 `git checkout --ours README.md`로 풉니다. README는 한 브랜치에서만 고칩니다
+  (다운스트림 안의 브랜치끼리 머지할 때도 한쪽 README 수정이 조용히 버려집니다).
+- 업스트림을 **rebase**로 받을 때는 내 쪽/상대 쪽이 뒤바뀌어 다운스트림의 README 커밋이 버려집니다.
+  `git -c merge.ours.driver=false rebase …`로 충돌을 내고 `git checkout --theirs README.md`로 풉니다.
 - 보일러플레이트 자체에서 다운스트림이 머지만으로 끝나지 않는 변경(마이그레이션, 배포 절차, 새 코딩 규칙 등)을
   만들면 같은 곳에 가이드를 추가합니다.
 

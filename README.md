@@ -6,9 +6,20 @@
 연산으로 계산됩니다. 엔진이 완전히 결정론적이므로 화면의 "예측 경로"는 근사가 아니라 실제
 시뮬레이션이 따라갈 궤적 그 자체입니다.
 
-렌더링은 three.js / @react-three/fiber, 물리는 렌더링 의존성이 없는 순수 TypeScript입니다.
+게임 상태는 서버가 가집니다. 서버의 당구 방(room) 하나를 모든 접속자가 함께 보고, 두 사람이
+자리에 앉으면 번갈아 치는 2인 대전이 됩니다. 렌더링은 three.js / @react-three/fiber, 물리는
+렌더링 의존성이 없는 순수 TypeScript입니다.
 
 ![타격 전 예측 경로 오버레이 — 스핀 조합에 따라 휘어지는 궤적까지 그대로 미리 보여줍니다](docs/images/billiards-prediction.png)
+
+## 서비스 정보
+
+| 항목             | 내용                                                                                          |
+| ---------------- | --------------------------------------------------------------------------------------------- |
+| 대상 사용자      | TODO: 누구를 위한 서비스인지 (당구 학습자, 물리 실험용, 내부 데모 등)                         |
+| 운영 담당        | TODO: 담당자/연락처                                                                           |
+| 서비스 id · 주소 | TODO: `OIDC_CLIENT_ID`와 `https://{id}.hwahee.com` 주소 (`.env.example`은 아직 `boilerplate`) |
+| 배포 환경        | TODO: 어디에 어떻게 배포하는지 (`Dockerfile`은 있으나 배포 대상·절차는 저장소에 없음)         |
 
 ## 주요 기능
 
@@ -19,13 +30,21 @@
   각속도가 바뀌면 그대로 눈에 보이는 회전에 반영됩니다.
 - **타격 변수** — 초기 속도·방향·횡속도, 탑스핀/백스핀(밀어치기·끌어치기),
   사이드스핀(회전 반사), 롤스핀(미끄러지는 동안 휘어지는 곡선 구질)을 슬라이더로 조절.
+- **조준 방식 선택** — 방향과 세기를 정하는 방식을 고를 수 있습니다(브라우저마다 기억):
+  공 주위 노브 돌리기, 큐 당기기, 떠 있는 다이얼 패널, 화면 구석 HUD(키보드 조작 가능).
+  어느 방식이든 큐볼 위의 **Strike** 버튼으로 칩니다.
 - **물리 계수 실시간 튜닝** — 마찰(미끄럼/구름/스핀 감쇠), 쿠션·공 반발/마찰 계수를
   조절하면 예측 경로가 즉시 다시 계산됩니다.
 - **시뮬레이션 제어** — 재생 속도(0.1–3×), 일시정지/재개, 1/60 s 단위 스텝 실행, 리셋.
+  멈춰 있는 공은 끌어서 자유롭게 옮길 수 있습니다.
 - **라이브 상태 판독** — 공별 속도·각속도, 시뮬레이션 시계, 충돌 로그(쿠션/공/포켓, 타임스탬프).
 - **캐롬 · 포켓볼 프리셋** — 캐롬(4구)과 포켓볼(15구+큐볼, 표준 삼각 랙) 중 선택. 포켓볼
   테이블에는 네 코너와 두 가로변 중앙에 포켓 6개가 있어, 일정 속도 이하로 포켓 안에 들어온
   공은 그 자리에서 테이블 밖으로 순간이동(포켓인)해 더 이상 물리 연산에 관여하지 않습니다.
+  들어간 공은 줄어드는 애니메이션 뒤 테이블 옆 트레이에 모입니다.
+- **2인 턴제** — 탭마다 플레이어가 하나이고, 먼저 들어온 두 탭이 1·2번 자리에 앉습니다
+  (나머지는 관전). 두 자리가 다 찼을 때만 차례를 강제해 자기 차례가 아니면 칠 수 없고,
+  공이 모두 멈추면 차례가 넘어갑니다. 한 명뿐이면 자유 연습 모드입니다.
 
 ## 스크린샷
 
@@ -58,31 +77,73 @@
 bun install               # 의존성 설치
 cp .env.example .env      # 환경 설정
 
-DB_DRIVER=memory bun run dev   # 외부 서비스 없이 바로 실행 → http://localhost:3000
+DB_DRIVER=memory AUTH_DRIVER=none bun run dev   # 외부 서비스 없이 바로 실행 → http://localhost:3000
 ```
 
-루트로 들어오면 바로 당구 페이지입니다. 당구는 DB가 필요 없습니다 — Todos 데모(`/todos`)까지
-Postgres로 쓰려면 `bun run db:setup` 후 `bun run dev`를 실행하세요.
+`.env.example`은 `DB_DRIVER=postgres`, `AUTH_DRIVER=oidc`(회원 서버 `hwahee/boilerplate-auth`가
+떠 있어야 함)로 되어 있어서, 아무것도 띄우지 않고 당구만 보려면 위처럼 두 값을 덮어씁니다.
+당구는 DB도 로그인도 필요 없습니다. Todos 데모까지 Postgres로 쓰려면 `bun run db:setup` 후
+`bun run dev`를 실행하고, 로그인까지 쓰려면 회원 서버를 함께 띄웁니다.
 
-| 명령            | 설명                                                                |
-| --------------- | ------------------------------------------------------------------- |
-| `bun run dev`   | 개발 모드 (서버 watch + 클라이언트 HMR)                             |
-| `bun test`      | 단위 + 통합 테스트 — 물리 엔진의 결정론/스핀/충돌 테스트 포함       |
-| `bun run check` | prettier + eslint + tsc + knip + test 전체 게이트 (pre-push와 동일) |
-| `bun run build` | 프로덕션 빌드 → `dist/`                                             |
+| 경로             | 화면                                              |
+| ---------------- | ------------------------------------------------- |
+| `/`              | `/billiards`로 이동                               |
+| `/billiards`     | 당구 실험실 (이 서비스의 본체)                    |
+| `/todos`         | 보일러플레이트의 Todos·채팅·업로드 데모 (DB 사용) |
+| `/design-system` | 보일러플레이트의 디자인 시스템 카탈로그           |
+
+| 명령                                  | 설명                                                                    |
+| ------------------------------------- | ----------------------------------------------------------------------- |
+| `bun run dev`                         | 개발 모드 (서버 watch + 클라이언트 HMR)                                 |
+| `bun test`                            | 단위 + 통합 테스트 — 물리 엔진의 결정론/스핀/충돌 테스트 포함           |
+| `bun run check`                       | prettier + eslint + tsc + knip + test 전체 게이트 (CI와 같은 검사)      |
+| `bun run build`                       | 프로덕션 빌드 → `dist/` (`bun run start`로 실행)                        |
+| `bun run scripts/billiards-bench.ts`  | 예측 경로 계산 비용 벤치마크 (조준 중에 도는 연산이라 체감 성능과 직결) |
+| `bun run scripts/billiards-golden.ts` | 골든 픽스처 재생성 — 아래 "결정론 회귀 검사" 참고. 테스트 통과용 금지   |
+
+## 구조: 서버가 가진 당구 방
+
+물리 스텝은 서버에서만 돕니다. 클라이언트는 명령을 보내고, 돌아온 상태(snapshot)를 그립니다.
+
+- `GET /api/billiards` — 현재 방 상태. `POST /api/billiards` — 명령 하나(`strike`, `join`,
+  `leave`, `reset`, `variant`, `params`, `simSpeed`, `togglePause`, `stepOnce`, `placeBall`,
+  `settleIntoTray`)를 받아 갱신된 상태를 돌려줍니다. 명령 형식과 값 범위는
+  `src/shared/billiards/room.ts`가 경계에서 검증합니다.
+- 실시간 갱신은 `/ws`로 받습니다. 소켓이 `{type:'subscribe', channel:'billiards'}`를 보낸
+  경우에만 당구 상태가 옵니다(당구 화면이 아닌 페이지는 받지 않음).
+- 엔진이 결정론적이라 굴러가는 공을 스트리밍하지 않습니다. 한 번의 타격에 방송은 두 번 —
+  타격 직후 상태와, 공이 모두 멈춘 뒤의 최종 상태(차례 전환 포함) — 이고, 그 사이 궤적은
+  각 클라이언트가 똑같이 재생합니다.
+- 두 자리가 다 찬 상태에서 차례가 아닌 플레이어의 `strike`는 **403 FORBIDDEN**입니다.
+  플레이어 식별자는 탭이 만든 값(`sessionStorage`)이고 신원 증명이 아닙니다.
+- 방은 서버 프로세스 메모리에 하나뿐이고 DB에 저장하지 않습니다. 서버를 재시작하면 초기
+  랙으로 돌아갑니다. 여러 인스턴스로 띄울 때 `/ws` 팬아웃은 `PUBSUB_DRIVER=redis`로
+  인스턴스를 건너가지만, 방 상태 자체는 인스턴스마다 따로입니다.
+
+자세한 동기화 규칙(도착한 상태를 로컬 재생과 맞추는 방법 등)은
+**[docs/billiards.md](docs/billiards.md)** 의 "Server-authoritative architecture"와
+"2-player turns"에 있습니다.
 
 ## 코드 배치
 
-| 구성 요소                                          | 경로                                    |
-| -------------------------------------------------- | --------------------------------------- |
-| 물리 엔진 (순수 TS, 렌더링 의존성 없음, 포켓 포함) | `src/shared/billiards/physics.ts`       |
-| 엔진 테스트 (결정론, 스핀, 쿠션, 충돌, 포켓)       | `src/shared/billiards/physics.test.ts`  |
-| 직렬화 가능한 게임 상태 (배치·타격·진행)           | `src/shared/billiards/game-state.ts`    |
-| 프리셋 (캐롬/포켓볼 테이블, 공 스펙, 기본 타격값)  | `src/client/billiards/config.ts`        |
-| 시뮬레이션 상태 컨테이너 (refs + React)            | `src/client/billiards/use-billiards.ts` |
-| 3D 씬 (테이블, 공, 예측 경로)                      | `src/client/billiards/scene.tsx`        |
-| 컨트롤 패널                                        | `src/client/billiards/controls.tsx`     |
-| 페이지                                             | `src/client/pages/billiards-page.tsx`   |
+| 구성 요소                                          | 경로                                                                       |
+| -------------------------------------------------- | -------------------------------------------------------------------------- |
+| 물리 엔진 (순수 TS, 렌더링 의존성 없음, 포켓 포함) | `src/shared/billiards/physics.ts`                                          |
+| 엔진 테스트 (결정론, 스핀, 쿠션, 충돌, 포켓)       | `src/shared/billiards/physics.test.ts`                                     |
+| 비트 일치 검사 + 최적화 전 엔진 사본               | `src/shared/billiards/physics.determinism.test.ts`, `physics.reference.ts` |
+| 골든 픽스처                                        | `src/shared/billiards/__fixtures__/golden-steps.json`                      |
+| 직렬화 가능한 게임 상태 (배치·타격·진행·트레이)    | `src/shared/billiards/game-state.ts`                                       |
+| 방 통신 규약 (상태 타입, 명령 검증)                | `src/shared/billiards/room.ts`                                             |
+| 서버의 당구 방 (상태 소유, 틱 루프, 차례)          | `src/server/services/billiards/room-service.ts`                            |
+| 방 HTTP 라우트 (`GET`/`POST /api/billiards`)       | `src/server/routes/billiards.ts`                                           |
+| 방 통합 테스트 (HTTP 경유)                         | `src/server/http/billiards.integration.test.ts`                            |
+| 표시용 설정 (공 스펙·색, 기본 타격값)              | `src/client/billiards/config.ts`                                           |
+| 클라이언트 방 상태 (명령 전송, 로컬 궤적 재생)     | `src/client/billiards/use-billiards.ts`                                    |
+| 조준 방식 (등록부, 계약, 공용 모델)                | `src/client/billiards/aim/`                                                |
+| 3D 안의 UI 바탕 (빌보드 규칙, 패널, HUD, 드래그)   | `src/client/billiards/ui/`                                                 |
+| 3D 씬 (테이블, 포켓, 공, 예측 경로)                | `src/client/billiards/scene.tsx`                                           |
+| 컨트롤 패널 (프리셋 선택 포함)                     | `src/client/billiards/controls.tsx`                                        |
+| 페이지                                             | `src/client/pages/billiards-page.tsx`                                      |
 
 ## 물리 모델 (요약)
 
@@ -98,14 +159,28 @@ Postgres로 쓰려면 `bun run db:setup` 후 `bun run dev`를 실행하세요.
 - **회전 상태**: 공마다 단위 쿼터니온을 매 스텝 각속도로 적분 — 자세한 내용은 아래 문서로.
 
 전체 수식과 계수 설명은 **[docs/billiards.md](docs/billiards.md)** 를 참고하세요.
+엔진의 핫 패스를 "정리"하기 전에는 같은 문서의 "Engine cost"를 먼저 읽으세요.
+
+## 결정론 회귀 검사와 CI
+
+- `physics.determinism.test.ts`는 엔진을 최적화 전 사본(`physics.reference.ts`)과 스텝마다
+  비트 단위로 비교하고, 최적화 전에 녹화해 둔 골든 픽스처(`__fixtures__/golden-steps.json`)를
+  다시 재생해 비교합니다. 엔진과 사본을 함께 고쳐도 픽스처에서 걸리도록 한 장치입니다.
+- **실패하는 테스트를 통과시키려고 픽스처를 재생성하지 않습니다.** 물리를 일부러 바꿀 때만
+  `bun run scripts/billiards-golden.ts`로 다시 만들고, 커밋 메시지에 그렇게 밝힙니다.
+- CI(`.github/workflows/ci.yml`)는 `ubuntu-24.04`에 고정되어 있습니다(보일러플레이트는
+  `ubuntu-latest`). 엔진의 `Math.sin`/`Math.cos`가 시스템 glibc libm을 거치는데, ubuntu-26.04의
+  새 glibc는 마지막 비트가 달라져 픽스처가 그 이미지에서는 재생되지 않습니다. 러너를 올리려면
+  픽스처와 함께 판단해야 합니다.
 
 ## 기반 스택
 
-이 저장소는 React + Bun 풀스택 모노레포 보일러플레이트 위에 만들어졌습니다
-(검증 파사드, i18n, 디자인 시스템, in-memory/Postgres 리포지토리, CI 게이트 등).
-보일러플레이트 자체의 구조와 아키텍처 결정은 **[docs/boilerplate.md](docs/boilerplate.md)**,
+이 저장소는 React + Bun 풀스택 모노레포 보일러플레이트(`hwahee/boilerplate`) 위에 만들어졌습니다
+(검증 파사드, i18n, 디자인 시스템, in-memory/Postgres 리포지토리, OIDC 로그인, 채팅, 파일 저장소,
+CI 게이트 등). 보일러플레이트 자체의 구조와 아키텍처 결정은 **[docs/boilerplate.md](docs/boilerplate.md)**,
 UI 자동화/테스트 규약은 **[docs/ui-automation.md](docs/ui-automation.md)** 에 정리되어
-있습니다.
+있습니다. 업스트림 변경을 받은 뒤 따라야 할 가이드는
+**[docs/upgrade-guides/](docs/upgrade-guides/README.md)** 에 있습니다.
 
 Palette 색상 입력과 Modal/BottomSheet/Sidebar 오버레이 계열의 설계 근거는 각각
 **[docs/palette-design.md](docs/palette-design.md)**,

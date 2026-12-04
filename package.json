@@ -27,7 +27,7 @@
     "chat:load": "bun run scripts/chat-load.ts",
     "storage:gdrive-setup": "bun run scripts/gdrive-setup.ts",
     "sftp:setup": "bun run scripts/sftp-setup.ts",
-    "prepare": "husky"
+    "prepare": "husky && bun scripts/git-setup.ts"
   },
   "lint-staged": {
     "*.{ts,tsx}": [
