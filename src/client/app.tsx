@@ -1,10 +1,10 @@
 /**
  * App shell: providers (query cache, theme, locale, overlays), router, and the layout
  * with the shared footer, which routes can opt out of one group at a time.
- * The header is just the service name (a link home) and the account controls.
- * Page links live in the footer's link columns, and the global preference
- * switches (theme / design variant / language) in its identity row — see
- * ./ui/footer.tsx and ./ui/app-controls.tsx.
+ * The header is the service name (a link home), the light/dark switch and the
+ * account controls. Page links live in the footer's link columns, and the
+ * other global preference switches (design variant / language) in its
+ * identity row — see ./ui/footer.tsx and ./ui/app-controls.tsx.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Link, Outlet, Route, Routes } from 'react-router';
@@ -21,6 +21,7 @@ import { TESTID } from './testing/testids';
 import { ThemeProvider } from './theme/theme-context';
 import { BrandLogo, brandClass } from './ui/brand-logo';
 import { Footer } from './ui/footer';
+import { ThemeToggle } from './ui/theme-toggle';
 import { useBrandCollapse } from './ui/use-brand-collapse';
 import { OverlayProvider } from './ui/overlay';
 
@@ -62,9 +63,9 @@ function Header() {
         </div>
       </div>
 
-      {/* Signing in stays up here; the preference switches that used to share
-          this row moved to the footer. */}
+      {/* Theme switch first, so the account controls stay at the row's end. */}
       <div className="app-controls">
+        <ThemeToggle />
         <AccountControls />
       </div>
     </header>

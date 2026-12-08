@@ -162,11 +162,13 @@ a {
   gap: var(--space-3);
 }
 
-/* Takes the room the controls leave (never wraps below them); its width must
-   not depend on its text — use-brand-collapse measures against it. */
+/* Takes the room the controls leave, but never less than 14rem: below that
+   the controls wrap onto their own line instead of squeezing the title into a
+   sliver. Its width must not depend on its text — use-brand-collapse measures
+   against it. */
 .app-header .brand,
 .app-footer__identity .brand {
-  flex: 1 1 0;
+  flex: 1 1 14rem;
   min-width: 0;
 }
 

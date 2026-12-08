@@ -1,10 +1,10 @@
 /**
- * Global preference switches: theme (light/dark), design variant and
- * language. Moved out of the header — they are settings a visitor touches
- * once, not navigation, so they belong with the rest of the site-wide
- * housekeeping in the footer.
+ * Global preference switches: design variant and language. They are settings
+ * a visitor touches once, not navigation, so they belong with the rest of the
+ * site-wide housekeeping in the footer. (The light/dark switch is the one
+ * exception: it lives in the header, see ./theme-toggle.tsx.)
  */
-import { Moon, Palette, Sun } from 'lucide-react';
+import { Palette } from 'lucide-react';
 
 import { SUPPORTED_LOCALES, type Locale } from '@shared/i18n';
 
@@ -34,18 +34,10 @@ const DESIGN_LABEL_KEYS = {
 
 export function AppControls() {
   const { t, locale, setLocale } = useI18n();
-  const { theme, design, toggleTheme, toggleDesign } = useTheme();
+  const { design, toggleDesign } = useTheme();
 
   return (
     <div className="app-controls">
-      <Button
-        variant="ghost"
-        onClick={toggleTheme}
-        aria-label={theme === 'light' ? t('common.theme.dark') : t('common.theme.light')}
-        testId={TESTID.app.themeToggle}
-      >
-        {theme === 'light' ? <Moon aria-hidden size="1em" /> : <Sun aria-hidden size="1em" />}
-      </Button>
       <Button
         variant="ghost"
         onClick={toggleDesign}

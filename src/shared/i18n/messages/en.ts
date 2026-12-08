@@ -93,7 +93,7 @@ export const en = {
 
   'designSystem.title': 'Design System',
   'designSystem.description':
-    'Every token and component in one place. Use the footer controls to toggle theme (light/dark), design variant (Standard / Contrast / Office / Kids) and language.',
+    'Every token and component in one place. Use the header to toggle the theme (light/dark) and the footer controls to switch design variant (Standard / Contrast / Office / Kids) and language.',
   'designSystem.colors': 'Color tokens',
   'designSystem.typography': 'Typography',
   'designSystem.buttons': 'Buttons',
