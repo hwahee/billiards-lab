@@ -9,6 +9,9 @@ COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile --ignore-scripts
 
 COPY . .
+# The build version for the rolling-deploy handshake (scripts/build.ts). The
+# image has no .git, so CI passes the commit; local builds leave it unset.
+ARG APP_BUILD_VERSION
 RUN bun run build
 
 FROM oven/bun:1.4.2-slim AS runtime
