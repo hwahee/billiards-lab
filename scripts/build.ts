@@ -39,6 +39,10 @@ for (const entrypoint of ['src/server/index.ts', 'scripts/migrate.ts']) {
     minify: true,
     sourcemap: 'linked',
     define,
+    // ssh2 (SFTP storage) loads this optional native addon in a try/catch. It is
+    // only compiled when install scripts run (not in the Dockerfile), so keep it
+    // out of the bundle: every build is the same and ssh2 falls back to pure JS.
+    external: ['cpu-features'],
     // React Compiler (Bun's built-in, experimental): memoizes components in
     // .tsx files at build time, so they do not hand-write memo / useMemo /
     // useCallback for speed (CLAUDE.md). Only this build runs it — the dev
