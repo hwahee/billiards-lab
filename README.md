@@ -387,6 +387,8 @@ SIGTERM/SIGINT 수신 시: ① readiness가 즉시 503으로 바뀌어 LB가 트
 
 - **GitHub Actions** (`.github/workflows/ci.yml`): 모든 push마다
   prettier → eslint → tsc → knip → test → build.
+  main에서 통과하면 `image` job이 컨테이너 이미지를 `ghcr.io/<owner>/<repo>`에 올립니다(태그 `sha-<commit>`,
+  `main`).
 - **husky + lint-staged**: pre-commit에 staged 파일 lint/format. push 전 전체 게이트는 두지 않으며
   (CI가 대신함), 필요할 때만 `bun run check`를 직접 돌립니다.
 - **React Compiler**: 배포 빌드는 Bun 내장 React Compiler(실험 기능)로 `.tsx` 컴포넌트를 컴파일해,
