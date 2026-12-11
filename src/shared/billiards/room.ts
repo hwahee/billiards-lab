@@ -1,49 +1,106 @@
 /**
  * Billiards room wire protocol — the shared contract between the
- * server-authoritative game service and its clients.
+ * server-authoritative room service and its clients.
  *
- * The server owns one room (game state + physics coefficients + sim phase)
- * and is the only place physics steps run. Clients send {@link
- * BilliardsCommand}s (validated here, at the boundary) and receive {@link
- * BilliardsRoomSnapshot}s back — over REST today, over WebSocket broadcast
- * for the multiplayer steps. Everything in a snapshot is plain JSON data.
+ * Every game of billiards runs in a ROOM, and a server holds many of them.
+ * Rooms come in two kinds:
+ *
+ *   - `lab`  — a personal practice room. Its settings (variant, physics
+ *              coefficients, playback speed) can be changed at any time, and
+ *              only the member who created it may see or touch it.
+ *   - `game` — a 2-player match. Settings are fixed when it is created;
+ *              players pick a free seat and take turns.
+ *
+ * Room records live in a store shared by every server instance (redis in
+ * production), so players connected to different instances share a room.
+ * Clients send commands (validated here, at the boundary; which commands a
+ * room accepts depends on its kind) and receive {@link BilliardsRoomSnapshot}s
+ * back — over REST and over the `/ws` live feed. Everything in a snapshot is
+ * plain JSON data.
+ *
+ * HTTP (src/server/routes/billiards.ts):
+ *   GET  /api/billiards/rooms      → BilliardsLobby
+ *   POST /api/billiards/rooms      CreateRoomInput → 201 BilliardsRoomSnapshot
+ *                                  (lab: members only → 401 for a guest)
+ *   GET  /api/billiards/rooms/:id  → BilliardsRoomSnapshot | 404 | 403 (someone else's lab)
+ *   POST /api/billiards/rooms/:id  LabCommand | GameCommand (by the room's kind)
+ *                                  → BilliardsRoomSnapshot | 400 | 403 | 404
+ * WebSocket: on `/ws`, send a {@link WsSubscription} for one room; frames
+ * arrive as {@link BilliardsLiveMessage}.
  */
 import { s, toValidator, type Infer } from '../validation';
-import type { BilliardsGameState, BilliardsVariant } from './game-state';
+import type { BilliardsVariant } from './game-state';
 import type { PhysicsParams } from './physics';
+import type { TableState } from './table-state';
+
+export type RoomKind = 'lab' | 'game';
 
 export type RoomPhase = 'idle' | 'running' | 'paused';
 
 export type PlayerSeat = 1 | 2;
 
-/** One seated player. Carom alternates turns; ball groups can build on seats later. */
+/** One seated player of a game room, named by their tab's `playerId`. */
 export interface BilliardsPlayer {
   playerId: string;
   seat: PlayerSeat;
 }
 
+/** The turn state of a game room. */
+export interface BilliardsMatch {
+  /** Seated players (0–2). Striking needs both seats taken. */
+  players: BilliardsPlayer[];
+  /** Whose turn it is; passes to the other seat when a shot comes to rest. */
+  activeSeat: PlayerSeat;
+}
+
 /** The full authoritative room state, as shipped to clients. */
 export interface BilliardsRoomSnapshot {
+  room: { id: string; kind: RoomKind };
   variant: BilliardsVariant;
   phase: RoomPhase;
   /** Bumped whenever the game is replaced (reset / variant switch), so clients drop per-game local state. */
   generation: number;
-  /** Server-side playback speed multiplier. */
+  /** Playback speed multiplier (always 1 in a game room). */
   simSpeed: number;
   params: PhysicsParams;
-  game: BilliardsGameState;
-  /** Seated players (0–2). Turn enforcement is active only when both seats are taken. */
-  players: BilliardsPlayer[];
-  /** Whose turn it is (meaningful while both seats are taken). */
-  activeSeat: PlayerSeat;
+  /** What is on the table, at the moment this snapshot was taken. */
+  table: TableState;
+  /** Game rooms only; null in a lab. */
+  match: BilliardsMatch | null;
+}
+
+/** One room as the lobby lists it. */
+export interface BilliardsRoomSummary {
+  id: string;
+  kind: RoomKind;
+  variant: BilliardsVariant;
+  /** Seats already taken (game rooms; empty for a lab). */
+  takenSeats: PlayerSeat[];
+  /** UTC ISO timestamp. */
+  createdAt: string;
+}
+
+export interface BilliardsLobby {
+  /** Every live game room, newest first. */
+  games: BilliardsRoomSummary[];
+  /** The caller's own labs (members only; empty otherwise), newest first. */
+  labs: BilliardsRoomSummary[];
 }
 
 const finite = (min: number, max: number) => s.number().check(s.gte(min), s.lte(max));
 
+const VARIANT = s.enum(['carom', 'pool']);
+
 const BALL_ID = s.string().check(s.minLength(1), s.maxLength(16));
 
-/** Client-generated identity (per browser tab); long enough to not collide by accident. */
+/** Server-generated room id: 10 lowercase hex characters. */
+const ROOM_ID = s.string().check(s.regex(/^[0-9a-f]{10}$/));
+export const roomIdValidator = toValidator(ROOM_ID);
+
+/** Client-generated identity (per browser tab); long enough to not collide by accident. Not proof of identity. */
 const PLAYER_ID = s.string().check(s.minLength(8), s.maxLength(64));
+
+const SEAT = s.union([s.literal(1), s.literal(2)]);
 
 /** Strike variables as accepted from the network — every field bounded. */
 const strikeShotSchema = s.strictObject({
@@ -72,33 +129,37 @@ const paramsSchema = s.strictObject({
   pocketCaptureSpeed: finite(0, 5),
 });
 
+/** `POST /api/billiards/rooms` body. A game's settings are fixed from here on. */
+export const createRoomValidator = toValidator(
+  s.discriminatedUnion('kind', [
+    s.strictObject({ kind: s.literal('game'), variant: VARIANT }),
+    s.strictObject({ kind: s.literal('lab'), variant: s.optional(VARIANT) }),
+  ]),
+);
+export type CreateRoomInput = Infer<typeof createRoomValidator>;
+
+/** Move a potted ball into the holding tray (client pot animation finished). Both kinds. */
+const settleIntoTraySchema = s.strictObject({
+  type: s.literal('settleIntoTray'),
+  ballId: BALL_ID,
+});
+
 /**
- * Every mutation a client may request, as one discriminated union — the same
- * shape works for the REST body today and WebSocket messages later.
+ * Everything the owner of a lab may do. The room's settings stay changeable
+ * for its whole life. Commands illegal in the current phase (strike while
+ * running, …) are no-ops that still return the authoritative state.
  */
-export const billiardsCommandValidator = toValidator(
+export const labCommandValidator = toValidator(
   s.discriminatedUnion('type', [
-    /**
-     * Strike the active preset's cue ball (idle only; refused while it is
-     * potted). While both seats are taken, only the active seat's player may
-     * strike — anyone else gets 403 FORBIDDEN.
-     */
-    s.strictObject({
-      type: s.literal('strike'),
-      shot: strikeShotSchema,
-      playerId: s.optional(PLAYER_ID),
-    }),
-    /** Take a free seat (idempotent). With both seats taken, the caller stays a spectator. */
-    s.strictObject({ type: s.literal('join'), playerId: PLAYER_ID }),
-    /** Give up the caller's seat; with one player left, turn enforcement ends. */
-    s.strictObject({ type: s.literal('leave'), playerId: PLAYER_ID }),
+    /** Strike the active preset's cue ball (idle only; refused while it is potted). */
+    s.strictObject({ type: s.literal('strike'), shot: strikeShotSchema }),
     /** Re-rack the current variant; bumps `generation`. */
     s.strictObject({ type: s.literal('reset') }),
     /** Switch carom ↔ pool (re-racks); bumps `generation`. */
-    s.strictObject({ type: s.literal('variant'), variant: s.enum(['carom', 'pool']) }),
-    /** Replace the physics coefficients (applies live). */
+    s.strictObject({ type: s.literal('variant'), variant: VARIANT }),
+    /** Replace the physics coefficients (applies live, even mid-shot). */
     s.strictObject({ type: s.literal('params'), params: paramsSchema }),
-    /** Server-side playback speed multiplier. */
+    /** Playback speed multiplier. */
     s.strictObject({ type: s.literal('simSpeed'), simSpeed: finite(0.1, 3) }),
     /** running → paused, paused → running. */
     s.strictObject({ type: s.literal('togglePause') }),
@@ -111,23 +172,44 @@ export const billiardsCommandValidator = toValidator(
       x: finite(-5, 5),
       y: finite(-5, 5),
     }),
-    /** Move a potted ball into the holding tray (client pot animation finished). */
-    s.strictObject({ type: s.literal('settleIntoTray'), ballId: BALL_ID }),
+    settleIntoTraySchema,
   ]),
 );
-
-export type BilliardsCommand = Infer<typeof billiardsCommandValidator>;
+export type LabCommand = Infer<typeof labCommandValidator>;
 
 /**
- * Inbound `/ws` control message: a socket asks to join/leave the billiards
+ * Everything anyone in a game room may do. There is no reset, no settings
+ * change, no pause and no free placement: the game plays out as created.
+ */
+export const gameCommandValidator = toValidator(
+  s.discriminatedUnion('type', [
+    /**
+     * Strike the cue ball. Only with both seats taken, and only by the
+     * active seat's player — anyone else gets 403 FORBIDDEN.
+     */
+    s.strictObject({ type: s.literal('strike'), shot: strikeShotSchema, playerId: PLAYER_ID }),
+    /** Sit in a free seat. A taken seat, or a caller already seated, is a no-op. */
+    s.strictObject({ type: s.literal('join'), playerId: PLAYER_ID, seat: SEAT }),
+    /** Give up the caller's seat. */
+    s.strictObject({ type: s.literal('leave'), playerId: PLAYER_ID }),
+    settleIntoTraySchema,
+  ]),
+);
+export type GameCommand = Infer<typeof gameCommandValidator>;
+
+export type BilliardsCommand = LabCommand | GameCommand;
+
+/**
+ * Inbound `/ws` control message: a socket asks to join/leave one room's
  * feed. Sockets get todo events by default but billiards snapshots only on
- * request — the feed streams at ~25 Hz during a shot, which pages that don't
- * render the table must not receive.
+ * request, and only for the room they asked for. A socket follows at most
+ * one room: subscribing to another replaces the previous one.
  */
 export const wsSubscriptionValidator = toValidator(
   s.strictObject({
     type: s.enum(['subscribe', 'unsubscribe']),
     channel: s.literal('billiards'),
+    roomId: ROOM_ID,
   }),
 );
 export type WsSubscription = Infer<typeof wsSubscriptionValidator>;
@@ -135,5 +217,6 @@ export type WsSubscription = Infer<typeof wsSubscriptionValidator>;
 /** Outbound `/ws` frame carrying one authoritative room snapshot. */
 export interface BilliardsLiveMessage {
   channel: 'billiards';
+  roomId: string;
   snapshot: BilliardsRoomSnapshot;
 }
