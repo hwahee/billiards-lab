@@ -1,14 +1,15 @@
 /**
  * A game room's turn and seats, in the view.
  *
- * `TurnButton` is the HUD pill (bottom-right, under the thumb): it always
- * says what this tab can do now — pick a seat, wait, play, watch — and opens
- * `SeatPicker` in a bottom sheet, where the seats are taken and left.
+ * `TurnButton` is the pill at the top of the view, under the room's title:
+ * it always says what this tab can do now — pick a seat, wait, play, watch —
+ * and opens `SeatPicker` in a bottom sheet, where the seats are taken and
+ * left.
  *
  * Seats are named by this tab's `playerId` (sessionStorage) — it says which
  * seat is "you" and is not proof of who someone is (CLAUDE.md).
  */
-import { LogOut, Users } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 
 import type { PlayerSeat } from '@shared/billiards/room';
 import type { MessageKey } from '@shared/i18n';
@@ -23,7 +24,7 @@ const SEATS: readonly PlayerSeat[] = [1, 2];
 type TurnTone = 'call' | 'neutral' | 'success' | 'warning';
 
 /** One line saying what this tab can do right now. */
-function turnMessage(sim: BilliardsSim): { key: MessageKey; tone: TurnTone } {
+export function turnMessage(sim: BilliardsSim): { key: MessageKey; tone: TurnTone } {
   if (sim.mySeat === null) {
     return sim.players.length < 2
       ? { key: 'billiards.turn.pickSeat', tone: 'call' }
@@ -36,9 +37,8 @@ function turnMessage(sim: BilliardsSim): { key: MessageKey; tone: TurnTone } {
 }
 
 /**
- * The turn, as a button. While a seat is free and this tab has none it is
- * the call to action ("Pick a seat"); otherwise a status pill whose colour
- * follows the turn.
+ * The turn, as a button: a coloured dot and one line. The dot (and the
+ * pill's ring) follow the turn, so it reads at a glance from the deck.
  */
 export function TurnButton({ sim, onOpen }: { sim: BilliardsSim; onOpen: () => void }) {
   const { t } = useI18n();
@@ -51,7 +51,7 @@ export function TurnButton({ sim, onOpen }: { sim: BilliardsSim; onOpen: () => v
       aria-haspopup="dialog"
       data-testid={TESTID.billiards.seatsButton}
     >
-      <Users aria-hidden size="1.15em" />
+      <span className="hud-turn__dot" aria-hidden />
       <span aria-live="polite" data-testid={TESTID.billiards.turnIndicator}>
         {t(turn.key)}
       </span>

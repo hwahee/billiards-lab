@@ -2,23 +2,15 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   clamp01,
-  distanceToPower,
   MAX_SPEED,
   MIN_SPEED,
   normaliseDeg,
-  offsetFromCue,
   powerColor,
   powerToSpeed,
+  screenBearingDeg,
   speedToPower,
+  turnDeg,
 } from './model';
-
-const cue = {
-  id: 'cue',
-  position: { x: 0.2, y: -0.4 },
-  velocity: { x: 0, y: 0 },
-  spin: { x: 0, y: 0, z: 0 },
-  orientation: { x: 0, y: 0, z: 0, w: 1 },
-};
 
 describe('power ↔ speed', () => {
   test('round-trips across the usable range', () => {
@@ -60,32 +52,17 @@ describe('normaliseDeg', () => {
   });
 });
 
-describe('offsetFromCue', () => {
-  test('maps a scene hit onto the table plane relative to the cue ball', () => {
-    // Scene z is the negated table y, so this hit is straight ahead (+x).
-    const result = offsetFromCue(cue, { x: 0.5, z: 0.4 });
-    expect(result.dx).toBeCloseTo(0.3, 9);
-    expect(result.dy).toBeCloseTo(0, 9);
-    expect(result.distance).toBeCloseTo(0.3, 9);
-    expect(result.bearingDeg).toBeCloseTo(0, 9);
+describe('screen bearings', () => {
+  test('screen y grows down, bearings grow counter-clockwise', () => {
+    const centre = { x: 50, y: 50 };
+    expect(screenBearingDeg(centre, { x: 90, y: 50 })).toBeCloseTo(0, 9);
+    expect(screenBearingDeg(centre, { x: 50, y: 10 })).toBeCloseTo(90, 9);
+    expect(screenBearingDeg(centre, { x: 50, y: 90 })).toBeCloseTo(-90, 9);
   });
 
-  test('reports the bearing counter-clockwise from +x', () => {
-    const result = offsetFromCue(cue, { x: 0.2, z: 0.15 });
-    expect(result.bearingDeg).toBeCloseTo(90, 9);
-    expect(result.distance).toBeCloseTo(0.25, 9);
-  });
-});
-
-describe('distanceToPower', () => {
-  test('is 0 at the inner radius, 1 at the outer, and linear between', () => {
-    expect(distanceToPower(0.1, 0.1, 0.5)).toBeCloseTo(0, 9);
-    expect(distanceToPower(0.3, 0.1, 0.5)).toBeCloseTo(0.5, 9);
-    expect(distanceToPower(0.5, 0.1, 0.5)).toBeCloseTo(1, 9);
-  });
-
-  test('clamps inside the dead zone and beyond the ring', () => {
-    expect(distanceToPower(0.02, 0.1, 0.5)).toBe(0);
-    expect(distanceToPower(9, 0.1, 0.5)).toBe(1);
+  test('turns take the short way across ±180°', () => {
+    expect(turnDeg(170, -170)).toBeCloseTo(20, 9);
+    expect(turnDeg(-170, 170)).toBeCloseTo(-20, 9);
+    expect(turnDeg(10, 40)).toBeCloseTo(30, 9);
   });
 });
