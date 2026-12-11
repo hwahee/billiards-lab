@@ -229,8 +229,9 @@ export function BilliardsControls({
         </div>
         {phase === 'idle' && cueIsPotted && (
           <p className="muted billiards-cue-potted-hint">
-            {/* No free placement in a game, and no ball-in-hand rule yet. */}
-            {isLab ? t('billiards.cuePottedHint') : t('billiards.cuePottedGameHint')}
+            {isLab && t('billiards.cuePottedHint')}
+            {!isLab && sim.isMyTurn && t('billiards.ballInHandHint')}
+            {!isLab && !sim.isMyTurn && t('billiards.ballInHandOpponentHint')}
           </p>
         )}
       </section>

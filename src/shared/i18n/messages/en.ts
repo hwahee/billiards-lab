@@ -191,8 +191,9 @@ export const en = {
   'billiards.seat.taken': 'Taken',
   'billiards.seat.toPlay': 'To play',
   'billiards.seat.leave': 'Leave seat',
-  'billiards.cuePottedGameHint':
-    'The cue ball was potted. There is no ball-in-hand rule yet, so this game cannot continue.',
+  'billiards.ballInHandHint': 'Ball in hand: drag the cue ball anywhere on the table, then strike.',
+  'billiards.ballInHandOpponentHint':
+    'Your opponent has ball in hand — wait for them to place the cue ball and strike.',
   'billiards.room.backToLobby': 'Lobby',
   'billiards.room.gameTitle': '{variant} game',
   'billiards.room.share': 'Invite',

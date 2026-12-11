@@ -130,7 +130,18 @@ export interface BilliardsSim {
   stepOnce: () => void;
   /** Labs only: balls can be dragged around while the table is idle. */
   canPlaceBalls: boolean;
-  /** Freely repositions a resting ball (idle only) — applied locally at once, synced to the server throttled. */
+  /**
+   * Whether this tab may drag `ballId` right now: any ball in an idle lab;
+   * in a game only the cue ball, with ball in hand, on this tab's turn.
+   */
+  canPlaceBall: (ballId: string) => boolean;
+  /** Game rooms: the cue ball is in hand for the active seat (it was potted). */
+  ballInHand: boolean;
+  /**
+   * Repositions a resting ball (idle only; see canPlaceBall) — applied
+   * locally at once, synced to the server throttled. In a game this is the
+   * ball-in-hand `placeCueBall`.
+   */
   placeBall: (ballId: string, x: number, y: number) => void;
   /** Moves a just-captured ball to the pocketed-ball holding tray, at rest. */
   settleIntoTray: (ballId: string) => void;
@@ -197,6 +208,7 @@ export function useBilliardsSim({
   const [events, setEvents] = useState<SimEvent[]>([]);
   const [players, setPlayers] = useState<BilliardsPlayer[]>([]);
   const [activeSeat, setActiveSeat] = useState<PlayerSeat>(1);
+  const [ballInHand, setBallInHand] = useState(false);
   const [playerId] = useState(getPlayerId);
 
   // Placeholder until the first server snapshot arrives (same initial rack).
@@ -222,6 +234,7 @@ export function useBilliardsSim({
   const lastLocalPlaceMsRef = useRef(-Infinity);
   const playersRef = useRef<BilliardsPlayer[]>([]);
   const activeSeatRef = useRef<PlayerSeat>(1);
+  const ballInHandRef = useRef(false);
   const loadedRef = useRef(false);
 
   /** Unconditionally makes `snap` the local truth (with the rebase rule). */
@@ -270,6 +283,8 @@ export function useBilliardsSim({
     activeSeatRef.current = nextActiveSeat;
     setPlayers(nextPlayers);
     setActiveSeat(nextActiveSeat);
+    ballInHandRef.current = snap.match?.ballInHand ?? false;
+    setBallInHand(ballInHandRef.current);
   }, []);
 
   const applySnapshot = useCallback(
@@ -444,14 +459,17 @@ export function useBilliardsSim({
     return () => clearInterval(timer);
   }, [phase]);
 
+  // Game rooms: both seats taken and it is our seat's turn (the server
+  // would 403 anyway). Reads refs, so it is safe inside callbacks.
+  const isMyTurnNow = useCallback(() => {
+    if (playersRef.current.length < 2) return false;
+    const me = playersRef.current.find((p) => p.playerId === playerId);
+    return me?.seat === activeSeatRef.current;
+  }, [playerId]);
+
   const strikeCue = useCallback(() => {
     if (phaseRef.current !== 'idle') return;
-    if (kind === 'game') {
-      // Both seats taken and it is our seat's turn (the server would 403 anyway).
-      if (playersRef.current.length < 2) return;
-      const me = playersRef.current.find((p) => p.playerId === playerId);
-      if (me?.seat !== activeSeatRef.current) return;
-    }
+    if (kind === 'game' && !isMyTurnNow()) return;
     const cue = gameRef.current.balls.find(
       (b) => b.id === GAME_PRESETS[variantRef.current].cueBallId,
     );
@@ -462,7 +480,7 @@ export function useBilliardsSim({
         ? { type: 'strike', shot: strikeShot, playerId }
         : { type: 'strike', shot: strikeShot },
     );
-  }, [kind, shot, runCommand, playerId]);
+  }, [isMyTurnNow, kind, shot, runCommand, playerId]);
 
   const join = useCallback(
     (seat: PlayerSeat) => runCommand({ type: 'join', playerId, seat }),
@@ -517,18 +535,26 @@ export function useBilliardsSim({
   // tracks the pointer, and sync the newest position to the server on a
   // trailing throttle. The server runs the same placement rules, so both
   // sides converge on the final drop position. Command responses are not
-  // applied here — they would rubber-band the ball mid-drag. Labs only:
-  // a game has no free placement.
+  // applied here — they would rubber-band the ball mid-drag. A lab places
+  // any ball freely; a game only the cue ball, with ball in hand, on our turn.
   const placeBall = useCallback(
     (ballId: string, x: number, y: number) => {
-      if (kind !== 'lab' || phaseRef.current !== 'idle') return;
-      const table = GAME_PRESETS[variantRef.current].table;
+      if (phaseRef.current !== 'idle') return;
+      const preset = GAME_PRESETS[variantRef.current];
+      if (kind === 'game') {
+        const allowed = ballId === preset.cueBallId && ballInHandRef.current && isMyTurnNow();
+        if (!allowed) return;
+      }
+      const table = preset.table;
       const changed = placeBallInState(gameRef.current, table, physicsRef.current, ballId, x, y);
       if (!changed) return;
       lastLocalPlaceMsRef.current = performance.now();
       setSnapshot(cloneBalls(gameRef.current.balls));
 
-      pendingPlaceRef.current = { type: 'placeBall', ballId, x, y };
+      pendingPlaceRef.current =
+        kind === 'game'
+          ? { type: 'placeCueBall', playerId, x, y }
+          : { type: 'placeBall', ballId, x, y };
       if (placeTimerRef.current) return;
       placeTimerRef.current = setTimeout(() => {
         placeTimerRef.current = null;
@@ -541,7 +567,7 @@ export function useBilliardsSim({
         }
       }, PLACE_SYNC_MS);
     },
-    [kind, reportFailure, roomId],
+    [isMyTurnNow, kind, playerId, reportFailure, roomId],
   );
 
   const settleIntoTray = useCallback(
@@ -598,6 +624,8 @@ export function useBilliardsSim({
 
   const mySeat = players.find((p) => p.playerId === playerId)?.seat ?? null;
   const matchActive = kind === 'game' && players.length === 2;
+  const isMyTurn = kind === 'lab' || (matchActive && mySeat === activeSeat);
+  const cueBallId = GAME_PRESETS[variant].cueBallId;
 
   return {
     roomId,
@@ -621,13 +649,16 @@ export function useBilliardsSim({
     togglePause,
     stepOnce,
     canPlaceBalls: kind === 'lab',
+    canPlaceBall: (ballId: string) =>
+      kind === 'lab' || (ballInHand && isMyTurn && ballId === cueBallId),
+    ballInHand,
     placeBall,
     settleIntoTray,
     players,
     mySeat,
     activeSeat,
     matchActive,
-    isMyTurn: kind === 'lab' || (matchActive && mySeat === activeSeat),
+    isMyTurn,
     join,
     leave,
     gameRef,

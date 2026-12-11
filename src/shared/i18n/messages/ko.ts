@@ -186,8 +186,9 @@ export const ko: Record<MessageKey, string> = {
   'billiards.seat.taken': '착석',
   'billiards.seat.toPlay': '칠 차례',
   'billiards.seat.leave': '자리에서 일어나기',
-  'billiards.cuePottedGameHint':
-    '큐볼이 포켓에 들어갔어요. 볼 인 핸드 규칙이 아직 없어 이 게임은 더 진행할 수 없습니다.',
+  'billiards.ballInHandHint': '볼 인 핸드: 큐볼을 테이블 위 원하는 곳으로 드래그해 놓고 치세요.',
+  'billiards.ballInHandOpponentHint':
+    '상대에게 볼 인 핸드가 있어요. 상대가 큐볼을 놓고 칠 때까지 기다려 주세요.',
   'billiards.room.backToLobby': '로비',
   'billiards.room.gameTitle': '{variant} 게임',
   'billiards.room.share': '초대',

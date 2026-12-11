@@ -245,7 +245,6 @@ function BilliardsRoom({ kind, roomId }: { kind: RoomKind; roomId: string }) {
   const title = isGame
     ? t('billiards.room.gameTitle', { variant: t(SHORT_VARIANT_LABEL[sim.variant]) })
     : t('billiards.title');
-  const cueIsPotted = sim.snapshot.find((ball) => ball.id === preset.cueBallId)?.potted ?? false;
 
   const controls = (
     <BilliardsControls
@@ -342,10 +341,9 @@ function BilliardsRoom({ kind, roomId }: { kind: RoomKind; roomId: string }) {
             {t('billiards.dragHint')}
           </HudPanel>
         )}
-        {isGame && sim.phase === 'idle' && cueIsPotted && (
+        {isGame && sim.phase === 'idle' && sim.ballInHand && (
           <HudPanel anchor="top-left" testId={TESTID.billiards.hudHint} className="hud-hint">
-            {/* No free placement in a game, and no ball-in-hand rule yet. */}
-            {t('billiards.cuePottedGameHint')}
+            {sim.isMyTurn ? t('billiards.ballInHandHint') : t('billiards.ballInHandOpponentHint')}
           </HudPanel>
         )}
         <HudPanel anchor="top-right" className="hud-toolbar">
