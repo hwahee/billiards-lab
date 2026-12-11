@@ -73,6 +73,13 @@ export const TESTID = {
     aimHudDial: 'billiards.aim-hud.dial',
     aimHudPower: 'billiards.aim-hud.power',
     hudHint: 'billiards.hud.hint',
+    seat: (seat: number) => `billiards.seat.${seat}`,
+    leaveSeat: 'billiards.seat.leave',
+    share: 'billiards.room.share',
+    lobbyLink: 'billiards.room.lobby-link',
+    unavailable: 'billiards.room.unavailable',
+    signIn: 'billiards.room.sign-in',
+    retry: 'billiards.room.retry',
     lobby: {
       page: 'billiards.lobby.page',
       variant: (variant: string) => `billiards.lobby.variant.${variant}`,
