@@ -413,6 +413,10 @@ function StrikeButton({ sim, label }: { sim: BilliardsSim; label: string }) {
   );
 }
 
+/** Opening camera positions (metres; the table is centred on the origin, long axis along x). */
+const LANDSCAPE_CAMERA: [number, number, number] = [0, 2.1, 1.9];
+const PORTRAIT_CAMERA: [number, number, number] = [-1.9, 4.1, 0];
+
 export function BilliardsScene({
   sim,
   prediction,
@@ -431,9 +435,16 @@ export function BilliardsScene({
   // camera controls down. Created outside the canvas so OrbitControls can
   // see it; provided inside, since context does not cross that boundary.
   const dragScope = useDragScope();
+  // The opening view only (orbiting takes over from there). A phone held
+  // upright sees the table from behind its head end, long axis running up
+  // the screen — the landscape view would leave the table a thin strip
+  // between two dark bands.
+  const [cameraPosition] = useState(() =>
+    window.matchMedia('(orientation: portrait)').matches ? PORTRAIT_CAMERA : LANDSCAPE_CAMERA,
+  );
 
   return (
-    <Canvas shadows dpr={[1, 2]} camera={{ position: [0, 2.1, 1.9], fov: 42 }}>
+    <Canvas shadows dpr={[1, 2]} camera={{ position: cameraPosition, fov: 42 }}>
       <color attach="background" args={['#101820']} />
       <ambientLight intensity={0.5} />
       <directionalLight
