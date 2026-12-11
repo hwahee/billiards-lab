@@ -32,6 +32,7 @@ played back in 3D. Because the engine is a fixed-timestep pure function, the
 | Client room state (commands, local shot replay)                 | `src/client/billiards/use-billiards.ts`                                    |
 | Fullscreen (native, immersive fallback)                         | `src/client/billiards/use-stage-fullscreen.ts`                             |
 | Game HUD (seats/turn, invite)                                   | `src/client/billiards/game-status.tsx`, `share-room-button.tsx`            |
+| In-view spin (hit-point pad, curve track)                       | `src/client/billiards/spin/`                                               |
 | UI substrate (billboard rule, panels, HUD, drag)                | `src/client/billiards/ui/`                                                 |
 | Billboard maths tests                                           | `src/client/billiards/ui/billboard.test.ts`                                |
 | Aim schemes (registry, contract, shared model)                  | `src/client/billiards/aim/`                                                |
@@ -158,6 +159,11 @@ proof of identity — guest identity will come from the member server later.
   strike; anyone else gets **403 FORBIDDEN** and nothing moves.
 - The turn passes to the other seat when the shot comes to rest. There is no
   re-rack: a game plays out as created; start a new room to play again.
+- **Ball in hand**: if the cue ball is potted when a shot comes to rest, the
+  next player gets ball in hand (`match.ballInHand`). Until they strike, only
+  they may move the cue ball, anywhere on the table and as often as they like
+  (`{type:'placeCueBall',playerId,x,y}`, same placement rules as the lab's
+  `placeBall`). Striking clears it. Other balls never move by hand in a game.
 - Leaving (`{type:'leave'}`, sent best-effort on `pagehide` with `keepalive`)
   frees the seat. The identity survives per tab, so a reload can take the
   seat back if it is still free.
@@ -422,9 +428,13 @@ regenerate the fixture deliberately (`bun run scripts/billiards-golden.ts`)
 ## UI variables
 
 - **Shot**: direction and power come from the aim scheme in the view (see
-  above); lateral speed (m/s, perpendicular to the aim), topspin/backspin
-  (rad/s), sidespin (rad/s) and roll spin around the travel axis (rad/s,
-  curves the sliding path) remain sliders.
+  above). Spin is set in the view too, in a bottom-left panel shown while you
+  can strike: a **hit-point pad** (where the cue meets the cue ball — up for
+  follow/topspin, down for draw/backspin, sideways for sidespin, ±250 rad/s)
+  and a **curve track** for roll spin around the travel axis (curves the
+  sliding path). Double-tap or the reset button zeroes them; arrow keys step
+  them. Only lateral speed (m/s, perpendicular to the aim) stays a slider.
+  The mapping is pure, in `src/client/billiards/spin/model.ts`.
 - **Physics coefficients**: μs, μr, μsp, cushion restitution & friction,
   ball restitution & friction — all adjustable live; the prediction reruns
   on every change. Pool adds a pocket capture speed slider.
