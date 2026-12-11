@@ -73,6 +73,18 @@ export const TESTID = {
     aimHudDial: 'billiards.aim-hud.dial',
     aimHudPower: 'billiards.aim-hud.power',
     hudHint: 'billiards.hud.hint',
+    lobby: {
+      page: 'billiards.lobby.page',
+      variant: (variant: string) => `billiards.lobby.variant.${variant}`,
+      createGame: 'billiards.lobby.create-game',
+      createLab: 'billiards.lobby.create-lab',
+      refresh: 'billiards.lobby.refresh',
+      retry: 'billiards.lobby.retry',
+      games: 'billiards.lobby.games',
+      labs: 'billiards.lobby.labs',
+      room: (id: string) => `billiards.lobby.room.${id}`,
+      error: 'billiards.lobby.error',
+    },
   },
   uploads: {
     section: 'uploads.section',

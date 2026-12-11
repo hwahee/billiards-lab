@@ -13,6 +13,7 @@ import { isRetryableError } from './api/http';
 import { AccountControls } from './auth/account-controls';
 import { LOGO, resolveBrand } from './brand';
 import { LocaleProvider, useI18n } from './i18n/locale-context';
+import { BilliardsLobbyPage } from './pages/billiards-lobby-page';
 import { BilliardsPage } from './pages/billiards-page';
 import { DesignSystemPage } from './pages/design-system-page';
 import { HomePage } from './pages/home-page';
@@ -113,6 +114,7 @@ function AppRoutes() {
             there rather than to the Todos demo. `replace`, so Back leaves
             the site instead of bouncing off the redirect. */}
         <Route path="/" element={<Navigate to="/billiards" replace />} />
+        <Route path="/billiards" element={<BilliardsLobbyPage />} />
         <Route path="/billiards/lab/:id" element={<BilliardsPage kind="lab" />} />
         <Route path="/billiards/game/:id" element={<BilliardsPage kind="game" />} />
         {/* The boilerplate's home (todos demo + home chat) lives here. */}

@@ -2221,3 +2221,186 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
 :root[data-theme='dark'] .brand-logo--dark {
   display: inline;
 }
+
+/* ── Billiards lobby ──────────────────────────────────────────────────────── */
+/* Phone first: one column of full-width, thumb-sized targets (≥ 3rem tall);
+   from 48rem the halves sit side by side. */
+.billiards-lobby {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.billiards-lobby__header h2 {
+  margin: 0 0 var(--space-1);
+}
+
+.billiards-lobby__header p {
+  margin: 0;
+}
+
+.billiards-lobby__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+@media (min-width: 48rem) {
+  .billiards-lobby__columns {
+    grid-template-columns: minmax(0, 18rem) minmax(0, 1fr);
+  }
+
+  /* The open-games list takes the tall right column. */
+  .billiards-lobby__list {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+.billiards-lobby__list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.billiards-lobby__list-header h3 {
+  margin: 0;
+}
+
+.billiards-lobby__list-header .btn {
+  min-width: 3rem;
+  min-height: 3rem;
+}
+
+.billiards-lobby__hint {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.billiards-lobby__status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.billiards-lobby__cta {
+  margin-top: var(--space-3);
+}
+
+.billiards-lobby__cta .btn {
+  width: 100%;
+  min-height: 3rem;
+}
+
+/* Variant choice: two big radio cards instead of a small native select. */
+.billiards-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.billiards-choice__option {
+  position: relative;
+  display: flex;
+}
+
+.billiards-choice__option input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+}
+
+.billiards-choice__label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.5rem;
+  padding: var(--space-2);
+  text-align: center;
+  font-weight: 600;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.billiards-choice__option input:checked + .billiards-choice__label {
+  border-color: var(--color-primary);
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+  color: var(--color-primary);
+}
+
+.billiards-choice__option input:focus-visible + .billiards-choice__label {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.billiards-room-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* A whole-row link: the entire card is the tap target. */
+.billiards-room-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 3.5rem;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.billiards-room-row:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.billiards-room-row__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.billiards-room-row__title {
+  font-weight: 600;
+}
+
+.billiards-room-row__meta {
+  font-size: var(--font-size-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.billiards-room-row__seats {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: var(--font-size-sm);
+  flex-shrink: 0;
+}
+
+.billiards-room-row__chevron {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+}
