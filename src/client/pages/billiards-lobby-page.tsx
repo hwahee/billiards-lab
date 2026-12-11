@@ -32,7 +32,7 @@ import { Spinner } from '../ui/spinner';
 const VARIANTS: readonly BilliardsVariant[] = ['carom', 'pool'];
 
 /** The page a room lives on. */
-export function billiardsRoomPath(room: { id: string; kind: 'lab' | 'game' }): string {
+function billiardsRoomPath(room: { id: string; kind: 'lab' | 'game' }): string {
   return `/billiards/${room.kind}/${room.id}`;
 }
 

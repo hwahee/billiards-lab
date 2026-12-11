@@ -17,7 +17,7 @@ import { GAME_PRESETS, type BilliardsGameState, type BilliardsVariant } from './
  * several games can later share one table (e.g. 3-cushion and 4-ball on the
  * carom table), and they can then share layouts too.
  */
-export type TableKind = 'carom' | 'pocket';
+type TableKind = 'carom' | 'pocket';
 
 export interface TableState {
   table: TableKind;
