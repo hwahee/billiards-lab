@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   advanceGameState,
+  advanceUntilRest,
   createInitialGameState,
   createPoolGameState,
   placeBall,
@@ -196,5 +197,48 @@ describe('settleBallIntoTray', () => {
     const before = JSON.parse(JSON.stringify(state.balls)) as typeof state.balls;
     expect(settleBallIntoTray(state, POOL_TABLE, '5')).toBe(false);
     expect(state.balls).toEqual(before);
+  });
+});
+
+describe('advanceUntilRest', () => {
+  const shot = { speed: 1.2, directionRad: 0.4, topspin: 20, sidespin: -10 };
+
+  test('stops on the first step at rest, matching a step-by-step run', () => {
+    const fast = createInitialGameState();
+    strikeBall(fast, 'white', shot);
+    const result = advanceUntilRest(fast, CAROM_TABLE, DEFAULT_PARAMS, 100_000);
+    expect(result.rested).toBe(true);
+    expect(isAtRest(fast.balls, DEFAULT_PARAMS)).toBe(true);
+
+    // The same shot one step at a time: rest is first reached at result.steps.
+    const slow = createInitialGameState();
+    strikeBall(slow, 'white', shot);
+    let steps = 0;
+    while (!isAtRest(slow.balls, DEFAULT_PARAMS)) {
+      advanceGameState(slow, CAROM_TABLE, DEFAULT_PARAMS, 1);
+      steps += 1;
+    }
+    expect(steps).toBe(result.steps);
+    expect(roundTrip(slow)).toEqual(roundTrip(fast));
+  });
+
+  test('chunked calls land on the same state as one call', () => {
+    const whole = createInitialGameState();
+    strikeBall(whole, 'white', shot);
+    advanceUntilRest(whole, CAROM_TABLE, DEFAULT_PARAMS, 100_000);
+
+    const chunked = createInitialGameState();
+    strikeBall(chunked, 'white', shot);
+    let rested = false;
+    while (!rested) rested = advanceUntilRest(chunked, CAROM_TABLE, DEFAULT_PARAMS, 37).rested;
+    expect(roundTrip(chunked)).toEqual(roundTrip(whole));
+  });
+
+  test('honours maxSteps while still rolling', () => {
+    const state = createInitialGameState();
+    strikeBall(state, 'white', shot);
+    const result = advanceUntilRest(state, CAROM_TABLE, DEFAULT_PARAMS, 10);
+    expect(result).toMatchObject({ steps: 10, rested: false });
+    expect(state.simTime).toBeCloseTo(10 * SIM_DT, 12);
   });
 });

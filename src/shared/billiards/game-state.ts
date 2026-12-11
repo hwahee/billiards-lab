@@ -17,6 +17,7 @@ import {
   CAROM_TABLE,
   DEFAULT_PARAMS,
   identityQuat,
+  isAtRest,
   POOL_TABLE,
   SIM_DT,
   stepPhysics,
@@ -282,6 +283,42 @@ export function strikeBall(state: BilliardsGameState, ballId: string, input: Str
   strike(ball, input);
 }
 
+/** One fixed SIM_DT step with collision logging into `logged` (the shared core of the advance loops). */
+function stepGameState(
+  state: BilliardsGameState,
+  table: TableConfig,
+  params: PhysicsParams,
+  collisions: CollisionEvent[],
+  logged: SimEvent[],
+): void {
+  collisions.length = 0;
+  stepPhysics(state.balls, table, params, SIM_DT, collisions);
+  state.simTime += SIM_DT;
+
+  for (const event of collisions) {
+    const signature =
+      event.type === 'ball'
+        ? `ball:${event.ballId}:${event.otherId}`
+        : event.type === 'cushion'
+          ? `cushion:${event.ballId}`
+          : `pocket:${event.ballId}`;
+    const last = state.lastEvent;
+    if (last?.signature === signature && state.simTime - last.time < EVENT_DEDUPE_WINDOW) {
+      last.time = state.simTime;
+      continue;
+    }
+    state.lastEvent = { signature, time: state.simTime };
+    logged.push({ time: state.simTime, event });
+  }
+}
+
+/** Appends this call's newly logged events to the capped log. */
+function commitLogged(state: BilliardsGameState, logged: SimEvent[]): void {
+  if (logged.length > 0) {
+    state.events = [...state.events, ...logged].slice(-MAX_LOGGED_EVENTS);
+  }
+}
+
 /**
  * Advances the state by `steps` fixed SIM_DT steps (mutates `state`),
  * logging deduped collisions into `state.events`. Returns only the events
@@ -296,31 +333,35 @@ export function advanceGameState(
 ): SimEvent[] {
   const collisions: CollisionEvent[] = [];
   const logged: SimEvent[] = [];
+  for (let i = 0; i < steps; i += 1) stepGameState(state, table, params, collisions, logged);
+  commitLogged(state, logged);
+  return logged;
+}
 
-  for (let i = 0; i < steps; i += 1) {
-    collisions.length = 0;
-    stepPhysics(state.balls, table, params, SIM_DT, collisions);
-    state.simTime += SIM_DT;
-
-    for (const event of collisions) {
-      const signature =
-        event.type === 'ball'
-          ? `ball:${event.ballId}:${event.otherId}`
-          : event.type === 'cushion'
-            ? `cushion:${event.ballId}`
-            : `pocket:${event.ballId}`;
-      const last = state.lastEvent;
-      if (last?.signature === signature && state.simTime - last.time < EVENT_DEDUPE_WINDOW) {
-        last.time = state.simTime;
-        continue;
-      }
-      state.lastEvent = { signature, time: state.simTime };
-      logged.push({ time: state.simTime, event });
+/**
+ * Advances at most `maxSteps` fixed steps, stopping right after the first
+ * step that leaves every ball at rest. This is THE rule for when a shot
+ * ends: the server's room timeline and the client's local replay both use
+ * it, so they agree on the exact step (and sim clock) a shot comes to rest.
+ */
+export function advanceUntilRest(
+  state: BilliardsGameState,
+  table: TableConfig,
+  params: PhysicsParams,
+  maxSteps: number,
+): { steps: number; rested: boolean; logged: SimEvent[] } {
+  const collisions: CollisionEvent[] = [];
+  const logged: SimEvent[] = [];
+  let steps = 0;
+  let rested = false;
+  while (steps < maxSteps) {
+    stepGameState(state, table, params, collisions, logged);
+    steps += 1;
+    if (isAtRest(state.balls, params)) {
+      rested = true;
+      break;
     }
   }
-
-  if (logged.length > 0) {
-    state.events = [...state.events, ...logged].slice(-MAX_LOGGED_EVENTS);
-  }
-  return logged;
+  commitLogged(state, logged);
+  return { steps, rested, logged };
 }
