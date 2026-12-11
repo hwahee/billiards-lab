@@ -32,12 +32,12 @@ played back in 3D. Because the engine is a fixed-timestep pure function, the
 | Client room state (commands, local shot replay)                 | `src/client/billiards/use-billiards.ts`                                    |
 | Fullscreen (native, immersive fallback)                         | `src/client/billiards/use-stage-fullscreen.ts`                             |
 | Game HUD (seats/turn, invite)                                   | `src/client/billiards/game-status.tsx`, `share-room-button.tsx`            |
-| In-view spin (hit-point pad, curve track)                       | `src/client/billiards/spin/`                                               |
-| UI substrate (billboard rule, panels, HUD, drag)                | `src/client/billiards/ui/`                                                 |
-| Billboard maths tests                                           | `src/client/billiards/ui/billboard.test.ts`                                |
-| Aim schemes (registry, contract, shared model)                  | `src/client/billiards/aim/`                                                |
-| 3D scene (table, pockets, balls, prediction lines)              | `src/client/billiards/scene.tsx`                                           |
-| Control panel (lab / game)                                      | `src/client/billiards/controls.tsx`                                        |
+| Shot deck (spin pad, dial, power rail, Strike)                  | `src/client/billiards/shot-deck.tsx`                                       |
+| Spin pad and its model (square pad, swerve)                     | `src/client/billiards/spin/`                                               |
+| Direction dial, power rail, sightline, aim model                | `src/client/billiards/aim/`                                                |
+| UI substrate (HUD layer, scene drag, fine-adjust drag)          | `src/client/billiards/ui/`                                                 |
+| 3D scene (table, pockets, balls, sightline, prediction lines)   | `src/client/billiards/scene.tsx`                                           |
+| Lab panel (table, simulation, physics)                          | `src/client/billiards/controls.tsx`                                        |
 | Lobby / room pages                                              | `src/client/pages/billiards-lobby-page.tsx`, `billiards-page.tsx`          |
 
 ## Rooms
@@ -258,8 +258,8 @@ Once settled, a tray ball can be dragged like any other (`sim.placeBall`):
 moved within the tray freely, or dropped back onto the felt — which clears
 `potted` and lets it rejoin play, subject to the same bounds/overlap rules
 as any other placement. `strikeCue()` refuses to fire while the cue ball is
-potted, and the controls panel disables the Strike button and shows a hint
-for the same reason: a potted cue ball must be dragged back onto the table
+potted, and the shot deck's Strike says "place the cue ball" instead for the
+same reason: a potted cue ball must be dragged back onto the table
 before it can be struck again.
 
 ## Free ball placement
@@ -275,106 +275,87 @@ hitting the plane — not whatever ball is currently under the cursor — for
 the whole gesture; `OrbitControls` is disabled for the duration so orbiting
 the camera and dragging a ball never fight over the same pointer.
 
-## In-view UI
+## The shot deck
 
-Direction and power are set in the view rather than by panel sliders. Two
-substrates carry that, and `src/client/billiards/ui/` is both of them.
+Everything a shot needs is on one card under the view, the **shot deck**
+(`shot-deck.tsx`):
 
-### The clamped-billboard rule (in-world elements)
+```
+┌──────────┐ ╭────╮  ┃
+│   spin   │ │dial│  ┃ power
+│   pad    │ ╰────╯  ┃ rail
+│          │ power   ┃
+│          │ [Strike]┃
+└──────────┘
+```
 
-Elements that belong to the table are drawn in the 3D scene, oriented by a
-rule sitting between "fixed in the world" and "always facing the camera",
-so they read as objects rather than stickers on the viewport:
+- The **spin pad** (`spin/spin-pad.tsx`) is the largest control, at the left
+  end, because a point _inside_ it is picked. It is a square: up is follow
+  (topspin), down is draw (backspin), left/right is side spin, ±250 rad/s on
+  each axis, and every corner is reachable. Its value is not printed beside
+  it — that would cost the pad room — but floats above the finger while the
+  pad is held; a badge on its corner (or a double tap) returns it to the
+  centre.
+- The **direction dial** (`aim/direction-dial.tsx`) only says which way the
+  ball goes, so it is smaller and has no angle readout.
+- The **power rail** (`aim/power-rail.tsx`) runs the deck's full height, so
+  power has fine resolution under the thumb.
+- **Strike** is a small, flat button whose bottom edge shows the power
+  colour. When this tab cannot strike it says why — their turn, pick a seat
+  (it then opens the seats sheet), rolling, place the cue ball — and the
+  other controls dim.
 
-- every element has a **home pose** — the orientation it prefers, chosen to
-  make sense in world space;
-- there is a **tolerance angle** around facing the camera. While the home
-  pose is within it the element does not move at all: the camera orbits and
-  it stays put, taking on perspective like the rest of the scene;
-- past that tolerance it turns toward the camera, but only far enough to
-  sit back exactly **on the boundary** — never further.
+The deck has its own row under the canvas, so it never covers a ball and
+does not move when the turn changes. A phone held sideways (landscape, at
+most 30rem high) splits it into two columns either side of the view: spin
+under the left thumb, the stroke under the right. A large screen shows the
+same deck, bigger. The rest of the UI is at the top of the view (see the
+page's header comment): the room bar and the turn pill top-left, the
+prediction toggle, invite and fullscreen top-right.
 
-`maxAngle = 0` degenerates to a classic billboard. The turn is always the
-minimal rotation, so an element's roll is carried along rather than reset —
-a panel lying flat tips up toward the viewer instead of spinning to face
-it. `clampedBillboardQuaternion()` is the pure maths (`ui/billboard.ts`,
-tested in isolation); `<FacingGroup>` applies it per frame and adds the two
-things such elements always end up needing:
+### Press, or hold and then drag
 
-- **`responsiveness`** — eases into each new orientation instead of
-  snapping, so crossing the tolerance reads as a turn rather than a
-  teleport, frame-rate independently (`smoothingAlpha`);
-- **`constantSizeAt`** — scales by camera distance to hold a constant
-  apparent size, without which anything you must _aim at_ becomes unusable
-  as the camera pulls back.
+Every deck control uses one gesture (`ui/fine-drag.ts`):
 
-`<Panel>` draws panel content from a canvas texture, so these elements need
-no font asset and no DOM. Panels forward pointer handlers and hand back
-`event.uv`, which is what lets a panel be a control surface rather than
-only a readout.
+- press and **move straight away** (more than 6 px within 400 ms): the value
+  follows the finger; a tap without moving sets the value under the finger;
+- press and **hold still** for 400 ms, then move: **fine adjustment** — the
+  value starts from where it was and moves by a quarter of the drag (a fifth
+  of the turn for the dial). A yellow ring and a "fine adjust" chip show,
+  and the device vibrates briefly where it can.
 
-### The HUD layer (screen-space elements)
+A long press must never select text or open the callout menu, so the stage
+is `user-select: none` / `-webkit-touch-callout: none`, the deck cancels
+`contextmenu`, and each control prevents the press's default action and
+focuses itself by hand (without a focus ring) so the keyboard still lands
+there. Every control is a focusable ARIA slider: arrows nudge, shift+arrows
+jump.
 
-`ui/hud.tsx` is the overlay above the 3D view, and it expects to hold more
-than one thing: it owns the geography (five anchors) and each widget merely
-names one, so several can share the view — and a corner — without
-hard-coding offsets or knowing about each other. The layer is transparent
-to pointer events and only its panels take input, so orbiting and dragging
-the table keep working everywhere the HUD isn't.
+### Spin and swerve
 
-### One drag at a time
+The shot carries only topspin and sidespin; the ball always starts along the
+aim (`lateralSpeed` is never sent). Side spin also **swerves** the ball:
+`toStrikeInput` adds `rollspin = SWERVE_RATIO · sidespin` (0.2,
+`spin/model.ts`), which the engine's sliding model turns into a curving path
+(see Strike above). How far it bends then follows from the engine — follow
+shortens the slide and with it the bend, draw lengthens both. At 1.5 m/s
+with full left spin the ball bends about 33 cm over its first metre without
+follow, about 8 cm with follow 200. The protocol still accepts
+`lateralSpeed`/`rollspin`, so the engine is unchanged.
 
-Ball placement and whatever the aim scheme puts on the cloth both want the
-pointer, and while either holds it the camera controls must stand down.
-`ui/drag.tsx` makes that explicit: a widget claims the drag by name, the
-scene reads whether anything is claimed to enable/disable `OrbitControls`,
-and releasing is handled centrally — including the case widgets always get
-wrong, where the pointer comes up outside the canvas.
+### The HUD layer and the scene drag
 
-## Aim schemes
+`ui/hud.tsx` is the overlay above the 3D view: it owns the geography (five
+anchors) and each widget merely names one, so several can share a corner
+without knowing about each other. It is transparent to pointer events, so
+orbiting and dragging the table keep working everywhere the HUD isn't.
 
-_How_ direction and power are set is pluggable. `src/client/billiards/aim/`
-is a registry of schemes, all implementing one contract: they receive the
-cue ball, the current shot and a change callback, and render into the 3D
-scene (`Scene`), the HUD (`Overlay`), or both — so _where the control
-lives_ is the scheme's own choice, and swapping an in-world widget for a
-HUD is the same act as swapping two in-world widgets.
-
-Switching the whole aiming experience is one setting — `useAimScheme`,
-surfaced as the **Aim style** picker and persisted per browser — and adding
-a scheme is one entry in `AIM_SCHEMES`. Both mount points gate on
-`activeAimCue(sim)`, so no scheme has to know about turn order, a potted
-cue ball or a shot in flight.
-
-| Scheme           | Gesture                                                           | What it asks of the substrate                              |
-| ---------------- | ----------------------------------------------------------------- | ---------------------------------------------------------- |
-| **Orbit knob**   | Drag a knob around the ball: bearing aims, distance sets power    | An upright readout holding a fixed world pose (32°)        |
-| **Pull the cue** | Drag the cue back; the ball goes the other way, distance is power | A home pose that changes at runtime — it yaws with the aim |
-| **Dial panel**   | Drag on a floating panel: dial for direction, slider for power    | An interactive panel: near-billboard (12°), constant size  |
-| **Screen HUD**   | A dial and slider pinned to the corner of the view                | The HUD layer instead — and, being DOM, keyboard operable  |
-
-`aim/model.ts` holds what every scheme shares: the speed ↔ power mapping,
-the power colour ramp, pointer → table-plane geometry, and the keyboard
-increments, so schemes agree on feel and the conversions are tested once
-rather than per scheme. Scheme-specific geometry stays with its scheme —
-the dial panel declares its zone layout once, in uv, and both its painter
-and its hit test read that same object, since the two drifting apart is the
-bug that shape of widget invites.
-
-## Taking the shot in the view
-
-`<SceneButton>` is the third thing an in-world UI needs, after readouts and
-drag surfaces, and the **Strike** button over the cue ball is the scene's own
-— not any aim scheme's — so every way of aiming is finished the same way. It
-appears under exactly the condition the aim widgets do (`activeAimCue`), so
-it is never a button that does nothing.
-
-Two things a 3D button gets wrong if written casually: it has to claim the
-shared drag for the press, or pressing it also orbits the camera (the camera
-controls listen to the canvas directly and never see a stopped propagation);
-and it must not wait to see its own claim come back through React, because a
-quick click puts the release in the same frame as the press. It tracks the
-press in a ref and lets the claim be about the camera only.
+In the scene, only ball placement wants the pointer; while it holds it the
+camera controls stand down. `ui/drag.tsx` makes that explicit — a drag is
+claimed by name, the scene reads whether anything is claimed to toggle
+`OrbitControls`, and a release anywhere (even off the canvas) ends it. On
+the cloth the aim is shown as a sightline from the cue ball
+(`aim/sightline.tsx`), feedback only.
 
 ## Engine cost (read before "tidying" the hot path)
 
@@ -427,18 +408,14 @@ regenerate the fixture deliberately (`bun run scripts/billiards-golden.ts`)
 
 ## UI variables
 
-- **Shot**: direction and power come from the aim scheme in the view (see
-  above). Spin is set in the view too, in a bottom-left panel shown while you
-  can strike: a **hit-point pad** (where the cue meets the cue ball — up for
-  follow/topspin, down for draw/backspin, sideways for sidespin, ±250 rad/s)
-  and a **curve track** for roll spin around the travel axis (curves the
-  sliding path). Double-tap or the reset button zeroes them; arrow keys step
-  them. Only lateral speed (m/s, perpendicular to the aim) stays a slider.
-  The mapping is pure, in `src/client/billiards/spin/model.ts`.
+- **Shot**: everything is on the shot deck under the view (see above) —
+  spin on the square pad (side spin also swerves the ball), direction on the
+  dial, power on the rail, then Strike. The same deck serves labs and games.
 - **Physics coefficients**: μs, μr, μsp, cushion restitution & friction,
   ball restitution & friction — all adjustable live; the prediction reruns
   on every change. Pool adds a pocket capture speed slider.
 - **Simulation**: playback speed (0.1–3×), pause / resume, single-step
-  (1/60 s), reset, prediction overlay toggle.
+  (1/60 s), reset. The prediction overlay toggle is the eye at the top of
+  the view.
 - **Live state**: per-ball `|v|` and `|ω|`, sim clock, and a collision log
   (cushion / ball events with timestamps).
