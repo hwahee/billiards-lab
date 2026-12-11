@@ -16,7 +16,12 @@
  * ./queries.ts), never call `fetch` directly.
  */
 import type { Page } from '@shared/api/pagination';
-import type { BilliardsCommand, BilliardsRoomSnapshot } from '@shared/billiards/room';
+import type {
+  BilliardsCommand,
+  BilliardsLobby,
+  BilliardsRoomSnapshot,
+  CreateRoomInput,
+} from '@shared/billiards/room';
 import { appearanceParams, type Appearance } from '@shared/domain/appearance';
 import type {
   ChatHistory,
@@ -93,30 +98,71 @@ export const todosApi = {
   },
 };
 
+/** The room's address — shared by the JSON calls and the unload-time `leave`. */
+const billiardsRoomPath = (id: string) => `/api/billiards/rooms/${encodeURIComponent(id)}`;
+
 export const billiardsApi = {
   /**
-   * `GET /api/billiards`
+   * `GET /api/billiards/rooms`
    *
-   * The server-authoritative billiards room snapshot: variant, phase,
-   * generation, physics params, sim speed and the full game state (balls,
-   * clock, collision log). Used for the initial load and for polling while a
-   * shot is in flight.
+   * The lobby: every live game room (newest first, with its taken seats) and,
+   * for a signed-in member, their own labs. Labs of others never appear.
    */
-  snapshot(): Promise<BilliardsRoomSnapshot> {
-    return apiFetch('/api/billiards');
+  lobby(): Promise<BilliardsLobby> {
+    return apiFetch('/api/billiards/rooms');
   },
 
   /**
-   * `POST /api/billiards`
+   * `POST /api/billiards/rooms`
    *
-   * Applies one `BilliardsCommand` (strike / reset / variant / params /
-   * simSpeed / togglePause / stepOnce / placeBall / settleIntoTray) and
-   * returns the updated snapshot. Commands illegal in the current phase are
-   * no-ops server-side — the response is still the authoritative state.
-   * - Errors: 400 `VALIDATION_ERROR` for malformed commands.
+   * Opens a room. `{kind:'game', variant}` is open to everyone and fixes the
+   * game's settings for good; `{kind:'lab', variant?}` is for members.
+   * - Errors: 400 `VALIDATION_ERROR`, 401 `UNAUTHORIZED` (a guest opening a lab).
+   * - Returns 201 with the new room's snapshot (`snapshot.room.id` is its id).
    */
-  command(command: BilliardsCommand): Promise<BilliardsRoomSnapshot> {
-    return apiFetch('/api/billiards', { method: 'POST', body: command });
+  create(input: CreateRoomInput): Promise<BilliardsRoomSnapshot> {
+    return apiFetch('/api/billiards/rooms', { method: 'POST', body: input });
+  },
+
+  /**
+   * `GET /api/billiards/rooms/:id`
+   *
+   * The room's authoritative snapshot — variant, phase, generation, physics
+   * params, sim speed, the table state and (games) the seats and turn. Used
+   * for the initial load and the watchdog poll while a shot is in flight.
+   * - Errors: 404 `NOT_FOUND` (no such room, or it expired), 401/403 for a
+   *   lab that is not the caller's.
+   */
+  snapshot(id: string): Promise<BilliardsRoomSnapshot> {
+    return apiFetch(billiardsRoomPath(id));
+  },
+
+  /**
+   * `POST /api/billiards/rooms/:id`
+   *
+   * Applies one command and returns the updated snapshot. Which commands a
+   * room takes depends on its kind (`LabCommand` / `GameCommand`); commands
+   * illegal in the current phase are no-ops that still return the state.
+   * - Errors: 400 `VALIDATION_ERROR` (malformed, or not a command of this
+   *   kind of room), 403 `FORBIDDEN` (not your turn / not your lab),
+   *   404 `NOT_FOUND`.
+   */
+  command(id: string, command: BilliardsCommand): Promise<BilliardsRoomSnapshot> {
+    return apiFetch(billiardsRoomPath(id), { method: 'POST', body: command });
+  },
+
+  /**
+   * `POST /api/billiards/rooms/:id`, fire-and-forget from `pagehide`:
+   * `keepalive` lets the request outlive the page (a closing tab giving up
+   * its seat). Best effort — failures are swallowed.
+   */
+  commandOnPageHide(id: string, command: BilliardsCommand): void {
+    void fetch(billiardsRoomPath(id), {
+      method: 'POST',
+      keepalive: true,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(command),
+    }).catch(() => undefined);
   },
 };
 

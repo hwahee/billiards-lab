@@ -113,7 +113,8 @@ function AppRoutes() {
             there rather than to the Todos demo. `replace`, so Back leaves
             the site instead of bouncing off the redirect. */}
         <Route path="/" element={<Navigate to="/billiards" replace />} />
-        <Route path="/billiards" element={<BilliardsPage />} />
+        <Route path="/billiards/lab/:id" element={<BilliardsPage kind="lab" />} />
+        <Route path="/billiards/game/:id" element={<BilliardsPage kind="game" />} />
         {/* The boilerplate's home (todos demo + home chat) lives here. */}
         <Route path="/todos" element={<HomePage />} />
         <Route path="/design-system" element={<DesignSystemPage />} />

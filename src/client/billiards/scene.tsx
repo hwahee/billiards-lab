@@ -302,7 +302,8 @@ function BallMeshes({ sim, scope }: { sim: BilliardsSim; scope: DragScope }) {
             else meshRefs.current.delete(spec.id);
           }}
           onPointerDown={(e: ThreeEvent<PointerEvent>) => {
-            if (sim.phase !== 'idle') return;
+            // Free placement is a lab tool; in a game the balls stay put.
+            if (!sim.canPlaceBalls || sim.phase !== 'idle') return;
             const ball = sim.gameRef.current.balls.find((b) => b.id === spec.id);
             if (!ball) return;
             if (potAnimRef.current.has(spec.id)) return; // mid pocket animation, not grabbable yet
@@ -310,7 +311,7 @@ function BallMeshes({ sim, scope }: { sim: BilliardsSim; scope: DragScope }) {
             scope.claim(`${BALL_DRAG_PREFIX}${spec.id}`);
           }}
           onPointerOver={(e: ThreeEvent<PointerEvent>) => {
-            if (sim.phase !== 'idle') return;
+            if (!sim.canPlaceBalls || sim.phase !== 'idle') return;
             e.stopPropagation();
             setHoveredId(spec.id);
           }}

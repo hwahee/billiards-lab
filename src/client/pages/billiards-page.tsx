@@ -7,8 +7,10 @@
  * approximation but exactly what the live run will do.
  */
 import { useMemo, useState } from 'react';
+import { useParams } from 'react-router';
 
 import { DEFAULT_PARAMS, type BallState } from '@shared/billiards/physics';
+import type { RoomKind } from '@shared/billiards/room';
 
 import { AIM_SCHEMES, activeAimCue } from '../billiards/aim';
 import { useAimScheme } from '../billiards/aim/use-aim-scheme';
@@ -80,9 +82,10 @@ function EventLog({ events }: { events: SimEvent[] }) {
   );
 }
 
-export function BilliardsPage() {
+export function BilliardsPage({ kind }: { kind: RoomKind }) {
   const { t } = useI18n();
-  const sim = useBilliardsSim();
+  const { id = '' } = useParams();
+  const sim = useBilliardsSim({ roomId: id, kind });
   const [showPrediction, setShowPrediction] = useState(true);
   const [aimScheme, setAimScheme] = useAimScheme();
   const AimOverlay = AIM_SCHEMES[aimScheme].Overlay;
