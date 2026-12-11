@@ -18,8 +18,11 @@ export const SPIN_LIMIT = 250;
 /** Largest |rollspin| the curve control reaches (rad/s). */
 export const CURVE_LIMIT = 250;
 
-/** Keyboard increments, in pad units (1 = the ball's edge) and curve-track units. */
-export const SPIN_STEP = { fine: 0.05, coarse: 0.25 } as const;
+/**
+ * Keyboard increments in pad units (1 = the ball's edge): 10 and 50 rad/s,
+ * whole numbers so repeated presses don't accumulate rounding.
+ */
+export const SPIN_STEP = { fine: 0.04, coarse: 0.2 } as const;
 
 /** A point on the pad: x to the right, y UP, the ball's edge at radius 1. */
 export interface PadPoint {

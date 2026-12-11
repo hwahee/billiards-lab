@@ -71,9 +71,9 @@ function describeCurve(t: Translate, rollspin: number): string {
   });
 }
 
-/** Compact visual readout: arrows for direction, the rad/s for size. */
+/** Compact visual readout: an arrow for direction, the rad/s for size. */
 function arrow(value: number, positive: string, negative: string): string {
-  return value === 0 ? '' : `${value > 0 ? positive : negative}${Math.abs(value)}`;
+  return `${value > 0 ? positive : negative}${Math.abs(value)}`;
 }
 
 /** Captures the pointer and reports positions relative to the element's box. */
@@ -218,7 +218,12 @@ export function SpinHud({
   const faceText = describeFace(t, face);
   const curveText = describeCurve(t, shot.rollspin);
   const spinning = shot.topspin !== 0 || shot.sidespin !== 0 || shot.rollspin !== 0;
-  const faceReadout = `${arrow(shot.topspin, '↑', '↓')} ${arrow(shot.sidespin, '←', '→')}`.trim();
+  // One short line per non-zero component, so it fits beside the reset button.
+  const readout = [
+    shot.topspin !== 0 && arrow(shot.topspin, '↑', '↓'),
+    shot.sidespin !== 0 && arrow(shot.sidespin, '←', '→'),
+    shot.rollspin !== 0 && arrow(shot.rollspin, '↶', '↷'),
+  ].filter((line) => line !== false);
 
   return (
     <HudPanel anchor="bottom-left" testId={TESTID.billiards.spinHud} className="spin-hud">
@@ -240,8 +245,11 @@ export function SpinHud({
         />
         <div className="spin-hud__footer">
           <p className="spin-hud__readout" aria-hidden>
-            <span>{faceReadout || '·'}</span>
-            <span>{arrow(shot.rollspin, '↶', '↷') || '·'}</span>
+            {readout.length === 0 ? (
+              <span>·</span>
+            ) : (
+              readout.map((line) => <span key={line}>{line}</span>)
+            )}
           </p>
           <Button
             variant="secondary"
