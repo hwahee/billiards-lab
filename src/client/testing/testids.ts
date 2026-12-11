@@ -80,6 +80,11 @@ export const TESTID = {
     unavailable: 'billiards.room.unavailable',
     signIn: 'billiards.room.sign-in',
     retry: 'billiards.room.retry',
+    seatsButton: 'billiards.hud.seats',
+    seatsSheet: 'billiards.sheet.seats',
+    controlsButton: 'billiards.hud.controls',
+    controlsSheet: 'billiards.sheet.controls',
+    fullscreen: 'billiards.hud.fullscreen',
     lobby: {
       page: 'billiards.lobby.page',
       variant: (variant: string) => `billiards.lobby.variant.${variant}`,

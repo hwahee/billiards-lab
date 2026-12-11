@@ -2041,32 +2041,46 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
 /* ── Billiards ────────────────────────────────────────────────────────────── */
 /* Break out of the 60rem app shell: the 3D canvas needs the room. */
 .billiards-page {
-  width: calc(100vw - 2 * var(--space-4));
-  max-width: 88rem;
-  margin-left: 50%;
-  transform: translateX(-50%);
+  --billiards-page-width: min(100vw - 2 * var(--space-4), 88rem);
+  width: var(--billiards-page-width);
+  /* Centred by margin, not by `transform`: a transformed ancestor would
+     become the containing block of the immersive stage's `position: fixed`
+     and pin it to this box instead of the viewport. */
+  margin-left: calc(50% - var(--billiards-page-width) / 2);
 }
 
 .billiards-header {
   margin-bottom: var(--space-3);
 }
 
-/* Lobby link on the left, invite on the right — both reachable with a thumb. */
+/* Back and the title on one row: every line above the table pushes it down
+   the first screen. On a phone the back button is its arrow alone. */
 .billiards-header__bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-2) calc(-1 * var(--control-padding-x));
+  gap: var(--space-1);
+  margin: 0 0 var(--space-1) calc(-1 * var(--control-padding-x));
 }
 
 .billiards-header__bar .btn {
+  flex: none;
+  min-width: 2.75rem;
   min-height: 2.75rem;
+  justify-content: center;
 }
 
-.billiards-header h2 {
-  margin: 0 0 var(--space-1);
+.billiards-header__back-text {
+  display: none;
+}
+
+.billiards-header__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
   font-size: var(--font-size-lg);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .billiards-header p {
@@ -2080,10 +2094,11 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
 }
 
 @media (min-width: 48rem) {
-  .billiards-header h2 {
+  .billiards-header__title {
     font-size: var(--font-size-xl);
   }
 
+  .billiards-header__back-text,
   .billiards-header__description {
     display: block;
   }
@@ -2120,6 +2135,137 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
     height: min(68vh, 36rem);
     min-height: 20rem;
   }
+}
+
+/* ── The stage filling the screen ─────────────────────────────────────────
+   Immersive: from inside the page — always for a game, the fallback for a
+   lab where the browser has no element fullscreen (iPhone Safari). Native:
+   the browser's own fullscreen on the same element. Either way the view is
+   edge to edge and the HUD keeps clear of the notch and the home bar. */
+.billiards-canvas--immersive {
+  position: fixed;
+  inset: 0;
+  z-index: 20; /* above the site header and footer */
+  height: 100vh; /* fallback for browsers without dynamic viewport units */
+  height: 100dvh;
+  min-height: 0;
+}
+
+.billiards-canvas--fullscreen {
+  border: 0;
+  border-radius: 0;
+  overscroll-behavior: none;
+}
+
+.billiards-canvas:fullscreen {
+  width: 100%;
+  height: 100%;
+}
+
+.billiards-canvas--fullscreen .hud-layer {
+  inset: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0)
+    env(safe-area-inset-left, 0);
+  border-radius: 0;
+}
+
+html.billiards-immersive,
+html.billiards-immersive body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* The reserved scrollbar gutter (see the overlay rules) would otherwise
+   stay as a strip beside a stage that is meant to be edge to edge. */
+html.billiards-immersive,
+html:has(.billiards-canvas:fullscreen) {
+  scrollbar-gutter: auto;
+}
+
+/* A game page is the stage alone; keep the shell from scrolling behind it. */
+.billiards-page--game {
+  min-height: 0;
+}
+
+/* HUD controls over the view: dark glass, thumb-sized. */
+.hud-toolbar {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.hud-toolbar .btn,
+.hud-room-bar .btn,
+.hud-toolbar .btn:hover,
+.hud-room-bar .btn:hover {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  justify-content: center;
+  color: #f4efe2;
+  background: rgb(11 18 26 / 0.72);
+  border-color: rgb(244 239 226 / 0.22);
+}
+
+/* The top-left widgets give way to the toolbar in the other corner. */
+.billiards-canvas .hud-layer__slot--top-left {
+  max-width: min(22rem, calc(100% - 4.5rem));
+}
+
+.hud-room-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* A game's toolbar holds up to three buttons. */
+.billiards-canvas--game .hud-layer__slot--top-left {
+  max-width: calc(100% - 11rem);
+}
+
+.hud-room-bar__title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
+}
+
+/* The turn, bottom-right under the thumb; it opens the seats. */
+.hud-turn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 3rem;
+  padding: 0 var(--space-4);
+  font: inherit;
+  font-weight: 600;
+  color: #f4efe2;
+  background: rgb(11 18 26 / 0.78);
+  border: 2px solid rgb(244 239 226 / 0.28);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.hud-turn:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.hud-turn--call {
+  color: var(--color-primary-contrast);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.hud-turn--success {
+  border-color: var(--color-success);
+}
+
+.hud-turn--warning {
+  border-color: var(--color-warning);
 }
 
 .billiards-side {
@@ -2244,40 +2390,22 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
   min-height: 3rem;
 }
 
-/* ── Game status: turn + seats, above the table ───────────────────────────── */
-.billiards-game-status {
+/* ── Seats (the seats sheet of a game) ────────────────────────────────── */
+.billiards-seat-picker {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  margin-bottom: var(--space-3);
+  gap: var(--space-3);
 }
 
-.billiards-game-status__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: 2.75rem;
-}
-
-.billiards-game-status__row .btn {
-  min-height: 2.75rem;
-}
-
-.billiards-game-status__turn {
-  margin: 0;
+.billiards-seat-picker > .btn {
+  min-height: 3rem;
+  justify-content: center;
 }
 
 .billiards-seats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
-}
-
-@media (min-width: 48rem) {
-  .billiards-seats {
-    max-width: 28rem;
-  }
 }
 
 .billiards-seat {

@@ -13,7 +13,8 @@ import { Button } from '../ui/button';
 
 const COPIED_FEEDBACK_MS = 2000;
 
-export function ShareRoomButton() {
+/** `iconOnly`: for the HUD over the view, where the label stays for screen readers. */
+export function ShareRoomButton({ iconOnly = false }: { iconOnly?: boolean }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
@@ -43,9 +44,18 @@ export function ShareRoomButton() {
   };
 
   return (
-    <Button variant="secondary" testId={TESTID.billiards.share} onClick={() => void share()}>
-      {copied ? <Check aria-hidden size="1em" /> : <Share2 aria-hidden size="1em" />}
-      <span aria-live="polite">
+    <Button
+      variant="secondary"
+      testId={TESTID.billiards.share}
+      onClick={() => void share()}
+      title={iconOnly ? t('billiards.room.share') : undefined}
+    >
+      {copied ? (
+        <Check aria-hidden size={iconOnly ? '1.25em' : '1em'} />
+      ) : (
+        <Share2 aria-hidden size={iconOnly ? '1.25em' : '1em'} />
+      )}
+      <span aria-live="polite" className={iconOnly ? 'visually-hidden' : undefined}>
         {copied ? t('billiards.room.linkCopied') : t('billiards.room.share')}
       </span>
     </Button>
