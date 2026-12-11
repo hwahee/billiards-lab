@@ -251,10 +251,56 @@ describe('game commands', () => {
     );
   });
 
+  test('a potted cue ball gives the next player ball in hand, until they strike', () => {
+    const pool = () =>
+      createRoomRecord({
+        id: 'cccccccccc',
+        kind: 'game',
+        variant: 'pool',
+        ownerId: null,
+        nowMs: T0,
+      });
+    let record = at(at(pool(), { type: 'join', playerId: 'player-one', seat: 1 }), {
+      type: 'join',
+      playerId: 'player-two',
+      seat: 2,
+    });
+    // Nothing to place while the cue ball is on the table.
+    const unmoved = at(record, { type: 'placeCueBall', playerId: 'player-one', x: 0.3, y: 0.3 });
+    expect(unmoved.table.game).toEqual(record.table.game);
+
+    // Seat 1 sinks the cue ball straight into the bottom-left corner pocket.
+    const cue = record.table.game.balls.find((b) => b.id === 'cue')!;
+    cue.position = { x: -1.1, y: -0.48 };
+    record = at(record, {
+      type: 'strike',
+      playerId: 'player-one',
+      shot: { speed: 1.2, directionRad: Math.atan2(-0.155, -0.17), topspin: 0, sidespin: 0 },
+    });
+    record = materialize(record, restAtMs(record)! + 1);
+    expect(record.table.game.balls.find((b) => b.id === 'cue')!.potted).toBe(true);
+    expect(record.match).toMatchObject({ activeSeat: 2, ballInHand: true });
+
+    // Only the player whose turn it now is may place it — as often as they like.
+    expect(() =>
+      at(record, { type: 'placeCueBall', playerId: 'player-one', x: -0.7, y: 0 }),
+    ).toThrow(ForbiddenError);
+    record = at(record, { type: 'placeCueBall', playerId: 'player-two', x: -0.7, y: 0 });
+    record = at(record, { type: 'placeCueBall', playerId: 'player-two', x: -0.6, y: 0.1 });
+    const placed = record.table.game.balls.find((b) => b.id === 'cue')!;
+    expect(placed).toMatchObject({ potted: false, position: { x: -0.6, y: 0.1 } });
+    expect(record.match!.ballInHand).toBe(true);
+
+    // The strike ends ball in hand.
+    record = at(record, { type: 'strike', playerId: 'player-two', shot: SHOT });
+    expect(record.timeline.phase).toBe('running');
+    expect(record.match!.ballInHand).toBe(false);
+  });
+
   test('games keep their fixed settings', () => {
     const record = game();
     expect(record.settings).toEqual({ variant: 'carom', params: DEFAULT_PARAMS, simSpeed: 1 });
-    expect(record.match).toEqual({ players: [], activeSeat: 1 });
+    expect(record.match).toEqual({ players: [], activeSeat: 1, ballInHand: false });
   });
 });
 

@@ -94,7 +94,7 @@ export function createRoomRecord(input: {
     table: createTableState(input.variant),
     timeline: { phase: 'idle', anchorAtMs: input.nowMs, anchorAccumulatorS: 0 },
     generation: 0,
-    match: input.kind === 'game' ? { players: [], activeSeat: 1 } : null,
+    match: input.kind === 'game' ? { players: [], activeSeat: 1, ballInHand: false } : null,
   };
 }
 
@@ -102,10 +102,21 @@ function tableOf(record: BilliardsRoomRecord) {
   return GAME_PRESETS[record.settings.variant].table;
 }
 
-/** The shot just came to rest: go idle and, in a game, pass the turn. */
+function cueBallOf(record: BilliardsRoomRecord) {
+  const cueBallId = GAME_PRESETS[record.settings.variant].cueBallId;
+  return record.table.game.balls.find((b) => b.id === cueBallId);
+}
+
+/**
+ * The shot just came to rest: go idle and, in a game, pass the turn — with
+ * the cue ball in hand for the next player if it ended up potted.
+ */
 function endShot(record: BilliardsRoomRecord, nowMs: number): void {
   record.timeline = { phase: 'idle', anchorAtMs: nowMs, anchorAccumulatorS: 0 };
-  if (record.match) record.match.activeSeat = record.match.activeSeat === 1 ? 2 : 1;
+  if (record.match) {
+    record.match.activeSeat = record.match.activeSeat === 1 ? 2 : 1;
+    record.match.ballInHand = cueBallOf(record)?.potted === true;
+  }
 }
 
 /**
@@ -154,9 +165,7 @@ function strikeCue(
   nowMs: number,
 ): void {
   if (record.timeline.phase !== 'idle') return;
-  const cue = record.table.game.balls.find(
-    (b) => b.id === GAME_PRESETS[record.settings.variant].cueBallId,
-  );
+  const cue = cueBallOf(record);
   if (!cue || cue.potted) return; // must be placed back onto the table first
   strikeBall(record.table.game, cue.id, shot);
   record.timeline = { phase: 'running', anchorAtMs: nowMs, anchorAccumulatorS: 0 };
@@ -243,13 +252,31 @@ export function applyGameCommand(
 ): void {
   const match = record.match;
   if (!match) throw new Error(`room ${record.id} is not a game`);
+  const assertTurn = (playerId: string) => {
+    const player = match.players.find((p) => p.playerId === playerId);
+    if (match.players.length < 2 || player?.seat !== match.activeSeat) {
+      throw new ForbiddenError('not this player’s turn');
+    }
+  };
   switch (command.type) {
-    case 'strike': {
-      const player = match.players.find((p) => p.playerId === command.playerId);
-      if (match.players.length < 2 || player?.seat !== match.activeSeat) {
-        throw new ForbiddenError('not this player’s turn');
-      }
+    case 'strike':
+      assertTurn(command.playerId);
       strikeCue(record, command.shot, nowMs);
+      if (record.timeline.phase === 'running') match.ballInHand = false;
+      break;
+    case 'placeCueBall': {
+      assertTurn(command.playerId);
+      const cue = cueBallOf(record);
+      if (match.ballInHand && record.timeline.phase === 'idle' && cue) {
+        placeBall(
+          record.table.game,
+          tableOf(record),
+          record.settings.params,
+          cue.id,
+          command.x,
+          command.y,
+        );
+      }
       break;
     }
     case 'join': {

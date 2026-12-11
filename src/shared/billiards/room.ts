@@ -51,6 +51,12 @@ export interface BilliardsMatch {
   players: BilliardsPlayer[];
   /** Whose turn it is; passes to the other seat when a shot comes to rest. */
   activeSeat: PlayerSeat;
+  /**
+   * Ball in hand: the last shot ended with the cue ball potted, so the
+   * active seat's player may place it anywhere on the table (`placeCueBall`)
+   * until they strike.
+   */
+  ballInHand: boolean;
 }
 
 /** The full authoritative room state, as shipped to clients. */
@@ -179,7 +185,8 @@ export type LabCommand = Infer<typeof labCommandValidator>;
 
 /**
  * Everything anyone in a game room may do. There is no reset, no settings
- * change, no pause and no free placement: the game plays out as created.
+ * change, no pause and no free placement (only the cue ball, with ball in
+ * hand): the game plays out as created.
  */
 export const gameCommandValidator = toValidator(
   s.discriminatedUnion('type', [
@@ -192,6 +199,17 @@ export const gameCommandValidator = toValidator(
     s.strictObject({ type: s.literal('join'), playerId: PLAYER_ID, seat: SEAT }),
     /** Give up the caller's seat. */
     s.strictObject({ type: s.literal('leave'), playerId: PLAYER_ID }),
+    /**
+     * Ball in hand: put the cue ball anywhere on the table (idle, while
+     * `ballInHand`; may be repeated until the strike). Only the active
+     * seat's player — anyone else gets 403 FORBIDDEN.
+     */
+    s.strictObject({
+      type: s.literal('placeCueBall'),
+      playerId: PLAYER_ID,
+      x: finite(-5, 5),
+      y: finite(-5, 5),
+    }),
     settleIntoTraySchema,
   ]),
 );

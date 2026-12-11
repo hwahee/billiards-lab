@@ -80,7 +80,7 @@ describe('creating rooms', () => {
     expect(body.table.table).toBe('pocket');
     expect(body.table.game.balls).toHaveLength(16);
     expect(body.simSpeed).toBe(1);
-    expect(body.match).toEqual({ players: [], activeSeat: 1 });
+    expect(body.match).toEqual({ players: [], activeSeat: 1, ballInHand: false });
   });
 
   test('a lab needs a signed-in member', async () => {
