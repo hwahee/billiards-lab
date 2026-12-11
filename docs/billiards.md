@@ -34,42 +34,92 @@ played back in 3D. Because the engine is a fixed-timestep pure function, the
 | Control panel (incl. preset selector)                      | `src/client/billiards/controls.tsx`                                        |
 | Page                                                       | `src/client/pages/billiards-page.tsx`                                      |
 
+## Rooms
+
+Every game of billiards runs in a **room**, and a server holds many of them
+(protocol: `src/shared/billiards/room.ts`). A room is:
+
+- **room info** — id (10 hex chars), kind, the owning member of a lab;
+- **settings** — variant, physics coefficients, playback speed;
+- **table state** — a `TableState` (`src/shared/billiards/table-state.ts`):
+  the balls, sim clock and collision log, tagged with the kind of table they
+  were laid out on (`carom` / `pocket`). It belongs to no room — a room only
+  holds one — so a layout can later be copied between rooms on the same
+  table (JSON export/import is planned, not built). `fitsVariant` refuses a
+  layout from the other table;
+- **match** (game rooms only) — the two seats and whose turn it is.
+
+The two kinds differ in what may change after creation:
+
+|                     | lab (`/billiards/lab/:id`)                                                                 | game (`/billiards/game/:id`)                                      |
+| ------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| Who                 | the member who created it, nobody else (guest 401, other member 403); later admins only    | anyone, guests included                                           |
+| Settings            | variant, coefficients, speed: any time                                                     | fixed at creation (variant chosen, default coefficients, speed 1) |
+| Commands            | strike, reset, variant, params, simSpeed, togglePause, stepOnce, placeBall, settleIntoTray | join (a seat), leave, strike, settleIntoTray                      |
+| Listed in the lobby | only to its owner ("my labs")                                                              | to everyone                                                       |
+
+A command the room's kind does not accept fails validation (400).
+
+Rooms live in a **store shared by every server instance**, chosen like
+presence by `PUBSUB_DRIVER`: `redis` keeps each room as one JSON record
+(`billiards:room:<id>`, written with a version compare-and-set) plus lobby
+indexes; `memory` keeps them in the process (one instance, dev, tests). No
+database table is involved. A room expires 30 minutes after its last write,
+and every instance keeps extending the rooms its sockets are watching — so a
+room disappears half an hour after the last person leaves.
+
 ## Server-authoritative architecture
 
-The live game runs on the SERVER. `BilliardsRoomService` (a container
-singleton) owns the serializable game state, the physics coefficients and
-the sim phase; while a shot is in flight it advances the fixed-step engine
-from a wall-clock timer (elapsed time → SIM_DT-step accumulator, so timer
-jitter never changes the trajectory) and goes idle when every ball rests.
+The authority is the server, but **no server runs a timer to roll the
+balls**. A room record stores a timeline anchor — the table state at some
+moment, that moment's wall-clock time, the leftover fixed-step accumulator,
+the playback speed and the phase. Because the engine is deterministic, the
+state at any later time is a pure function of the anchor:
+`materialize(record, now)` advances the anchored state by
+`floor((accumulator + elapsed × speed) / SIM_DT)` steps through the shared
+`advanceUntilRest`, and if the balls come to rest on the way the room is idle
+from that step on (and, in a game, the turn has passed). Any instance can do
+this for any room, so no instance owns a room and an instance dying mid-shot
+changes nothing.
 
-Clients never integrate the live game. Every input — strike, reset, preset
-switch, coefficient change, pause/step, drag placement, tray settling — is a
-`BilliardsCommand` (one discriminated union, validated at the boundary in
-`@shared/billiards/room`) POSTed to `/api/billiards`, and every response is
-the full authoritative `BilliardsRoomSnapshot`. Commands illegal in the
-current phase (strike while running, …) are server-side no-ops that still
-return the authoritative state.
+Every command is `load → materialize(now) → apply → re-anchor at now →
+compare-and-set`, retried on a version conflict. Pausing, stepping, changing
+coefficients or speed mid-shot, and settling a ball into the tray are all the
+same move: bring the timeline to now, change it, anchor again. A `GET`
+materializes without writing.
 
-Realtime fan-out: room updates go onto the pub/sub bus
-(`CHANNELS.billiardsUpdated`), and the `/ws` bridge publishes them to the
-`ws.billiards` topic; with `PUBSUB_DRIVER=redis` this crosses instances, so
-sockets connected anywhere see shots struck anywhere. The billiards feed is
-strictly opt-in per socket (`{type:'subscribe',channel:'billiards'}` over
-`/ws`, validated) because pages that don't render the table — e.g. Todos,
-which invalidates queries on every `/ws` message — must not receive it.
+Clients never integrate the live game on the server's behalf. Every input is
+a command POSTed to `/api/billiards/rooms/:id`, and every response is the
+full authoritative `BilliardsRoomSnapshot`. Commands illegal in the current
+phase (strike while running, …) are no-ops that still return the
+authoritative state.
 
-**The rolling balls are not streamed.** Because the engine is
-deterministic, a whole shot needs exactly two broadcasts: the strike echo
-(phase `running`, velocities just set — the initial conditions) and the
-at-rest snapshot (authoritative final positions + the turn flip), emitted
-by the room the moment every ball rests. Cross-engine floating point
-(Bun/JSC vs. V8) agrees to ~1e-15 m over a full break shot, so a client
-can replay the identical trajectory locally.
+Realtime fan-out: every applied command publishes the room's snapshot on the
+pub/sub bus (`CHANNELS.billiardsUpdated`, payload `{roomId, snapshot}`), and
+the `/ws` bridge publishes it to that room's topic; with
+`PUBSUB_DRIVER=redis` this crosses instances. The feed is strictly opt-in per
+socket and per room (`{type:'subscribe',channel:'billiards',roomId}` over
+`/ws`, validated; a socket follows one room at a time, and a lab only for its
+owner), because pages that don't render that table must not receive it.
+
+**The rolling balls are not streamed.** A whole shot needs exactly two
+broadcasts: the strike echo (phase `running`, velocities just set — the
+initial conditions) and the at-rest snapshot (authoritative final positions
+
+- the turn flip). The instance that leaves a room running works out, by
+  simulating ahead, when it will come to rest and sets a timer for that
+  moment; when it fires it materializes, writes the idle state and publishes
+  it. If that instance is gone, nothing is lost: the next read or command
+  materializes the same rest state, and clients replay the shot locally
+  anyway. Cross-engine floating point (Bun/JSC vs. V8) agrees to ~1e-15 m over
+  a full break shot, so a client can replay the identical trajectory locally.
 
 Rendering (input replication / local replay): each client adopts arriving
 snapshots — command echoes, `/ws` pushes, and a watchdog poll while
 `running` (~0.7 Hz with a healthy socket, 4 Hz without) — and, while the
-phase is `running`, advances the same fixed-step engine locally from the
+phase is `running`, advances the same fixed-step engine locally — through the shared
+`advanceUntilRest`, so it stops on exactly the step the server's timeline
+declares the shot over — from the
 adopted state inside the frame loop (`renderBalls(now)`), giving full
 600 Hz smoothness with zero streaming latency. Reconciliation rules: a
 running snapshot behind the local replay clock (params change, tray
@@ -90,25 +140,22 @@ moves computes once, for the newest values. `PredictionLines` likewise
 derives its scene-space point arrays once per result, because a fat line
 rebuilds its whole geometry whenever it is handed a new array.
 
-## 2-player turns
+## Game rooms: seats and turns
 
-Each browser tab generates a per-tab player identity (sessionStorage) and
-joins the room on mount (`{type:'join',playerId}`, idempotent); the first
-two callers take seats 1 and 2, later ones spectate. Turn enforcement is
-active only while both seats are taken — with one player (or none) the room
-stays a free practice lab. While a match is active:
+Anyone can create a game from the lobby, guests included (CLAUDE.md records
+this as an exception to the guest rule). Each browser tab generates a
+per-tab player identity (`sessionStorage`); it names a seat but is **not**
+proof of identity — guest identity will come from the member server later.
 
-- Only the active seat's player may strike; anyone else (including
-  anonymous callers) gets **403 FORBIDDEN** and nothing moves.
-- The turn passes to the other seat when the shot comes to rest; a re-rack
-  (reset / variant switch) keeps the players but restarts the cycle at
-  seat 1.
-- The control panel shows a turn badge (`Your turn` / `Opponent's turn` /
-  `Watching`) and disables Strike outside your turn.
-- Leaving (`{type:'leave'}`, sent best-effort on `pagehide` with
-  `keepalive`) frees the seat and ends enforcement. Reconnect handling is
-  deliberately minimal: the identity survives per tab, so re-joining after
-  a reload reclaims a free seat.
+- A visitor picks a free seat (`{type:'join',playerId,seat}`); a taken seat
+  or an already-seated caller is a no-op. Everyone else watches.
+- Striking needs **both seats taken**, and only the active seat's player may
+  strike; anyone else gets **403 FORBIDDEN** and nothing moves.
+- The turn passes to the other seat when the shot comes to rest. There is no
+  re-rack: a game plays out as created; start a new room to play again.
+- Leaving (`{type:'leave'}`, sent best-effort on `pagehide` with `keepalive`)
+  frees the seat. The identity survives per tab, so a reload can take the
+  seat back if it is still free.
 
 ## Physics model
 
@@ -206,8 +253,9 @@ before it can be struck again.
 
 ## Free ball placement
 
-While idle, any ball can be picked up and dropped anywhere on the table —
-useful for setting up a specific practice shot. `sim.placeBall(ballId, x, y)`
+In a lab, while idle, any ball can be picked up and dropped anywhere on the
+table — useful for setting up a specific practice shot. Game rooms do not
+accept `placeBall`, so the drag is off there. `sim.placeBall(ballId, x, y)`
 (`use-billiards.ts`) clamps the target inside the rails and rejects it
 outright if it would overlap another ball (the ball simply stops following
 the cursor at the point of contact). The drag itself (`scene.tsx`) is
