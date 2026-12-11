@@ -23,7 +23,7 @@ export interface PubSub {
 export const CHANNELS = {
   /** Emitted after any todo mutation; payload: { action, todoId }. */
   todosChanged: 'todos.changed',
-  /** Emitted on every billiards room update; payload: BilliardsRoomSnapshot. */
+  /** Emitted on every billiards room update; payload: { roomId, snapshot } (BilliardsRoomUpdate). */
   billiardsUpdated: 'billiards.updated',
   /** Emitted after a chat message is stored; payload: ChatMessage. */
   chatMessages: 'chat.messages',

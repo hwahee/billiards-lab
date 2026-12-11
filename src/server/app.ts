@@ -6,26 +6,39 @@
  */
 import { wsSubscriptionValidator, type BilliardsLiveMessage } from '@shared/billiards/room';
 
+import { readCaller, type Caller } from './auth/session';
 import type { Container } from './container';
 import type { HttpDeps } from './http/respond';
 import { CHANNELS } from './pubsub';
 import type { ChatSocketData } from './realtime/chat-gateway';
 import { apiFallbackRoutes } from './routes/api-fallback';
 import { authRoutes } from './routes/auth';
-import { billiardsRoutes } from './routes/billiards';
+import { billiardsRoomCollectionRoutes, billiardsRoomItemRoutes } from './routes/billiards';
 import { chatMessageRoutes } from './routes/chat';
 import { fileCollectionRoutes, fileContentRoute, fileItemRoutes } from './routes/files';
 import { livenessRoute, readinessRoute, type AppState } from './routes/health';
 import { sitemapRoute } from './routes/sitemap';
 import { todoCollectionRoutes, todoItemRoutes } from './routes/todos';
+import type { BilliardsRoomUpdate } from './services/billiards/room-service';
 
 /** Server-side WebSocket topic that todo change events are published to. */
 const WS_TOPIC_TODOS = 'ws.todos';
-/** Server-side WebSocket topic streaming billiards room snapshots (opt-in per socket). */
-const WS_TOPIC_BILLIARDS = 'ws.billiards';
+/** Server-side WebSocket topic streaming one billiards room's snapshots (opt-in per socket). */
+const billiardsTopic = (roomId: string) => `ws.billiards.${roomId}`;
+
+/**
+ * A `/ws` socket: todo events always, plus the live feed of at most one
+ * billiards room it asked for. Who opened it is read once, at the upgrade,
+ * because a lab's feed is its owner's alone.
+ */
+interface TodosSocketData {
+  kind: 'todos';
+  caller: Caller;
+  billiardsRoomId: string | null;
+}
 
 /** What each socket carries — which endpoint it was opened on decides the rest. */
-export type SocketData = { kind: 'todos' } | ChatSocketData;
+export type SocketData = TodosSocketData | ChatSocketData;
 
 function isChatSocket(
   ws: Bun.ServerWebSocket<SocketData>,
@@ -36,13 +49,34 @@ function isChatSocket(
 export function buildApp(container: Container, state: AppState) {
   const deps: HttpDeps = { config: container.config, log: container.log };
 
+  /** Stops the socket's billiards feed, if it follows a room. */
+  const unfollowBilliards = (ws: Bun.ServerWebSocket<TodosSocketData>) => {
+    const roomId = ws.data.billiardsRoomId;
+    if (roomId === null) return;
+    ws.unsubscribe(billiardsTopic(roomId));
+    ws.data.billiardsRoomId = null;
+    container.billiardsRooms().unwatch(roomId);
+  };
+
+  /** Moves the socket's billiards feed to `roomId` — if the caller may see that room. */
+  const followBilliards = async (ws: Bun.ServerWebSocket<TodosSocketData>, roomId: string) => {
+    if (ws.data.billiardsRoomId === roomId) return;
+    const allowed = await container.billiardsRooms().canWatch(roomId, ws.data.caller);
+    if (!allowed || ws.readyState !== WebSocket.OPEN) return; // refused: ignored silently
+    unfollowBilliards(ws);
+    ws.subscribe(billiardsTopic(roomId));
+    ws.data.billiardsRoomId = roomId;
+    container.billiardsRooms().watch(roomId);
+  };
+
   return {
     routes: {
       '/api/health/live': livenessRoute(),
       '/api/health/ready': readinessRoute(container, state),
       '/api/todos': todoCollectionRoutes(container, deps),
       '/api/todos/:id': todoItemRoutes(container, deps),
-      '/api/billiards': billiardsRoutes(container, deps),
+      '/api/billiards/rooms': billiardsRoomCollectionRoutes(container, deps),
+      '/api/billiards/rooms/:id': billiardsRoomItemRoutes(container, deps),
       '/api/chat/rooms/:roomId/messages': chatMessageRoutes(container, deps),
       '/api/files': fileCollectionRoutes(container, deps),
       '/api/files/:id': fileItemRoutes(container, deps),
@@ -59,7 +93,9 @@ export function buildApp(container: Container, state: AppState) {
       '/files/:name': fileContentRoute(container, deps),
       /** WebSocket endpoint: pushes `{action, todoId}` on every todo change. */
       '/ws': (req: Bun.BunRequest<'/ws'>, server: Bun.Server<SocketData>) =>
-        server.upgrade(req, { data: { kind: 'todos' } })
+        server.upgrade(req, {
+          data: { kind: 'todos', caller: readCaller(req, container.config), billiardsRoomId: null },
+        })
           ? undefined
           : new Response('WebSocket upgrade required', { status: 426 }),
       /** Chat WebSocket endpoint — see src/server/realtime/chat-gateway.ts. */
@@ -76,8 +112,9 @@ export function buildApp(container: Container, state: AppState) {
       open(ws: Bun.ServerWebSocket<SocketData>) {
         // Every todos socket joins the todos topic; the pub/sub → server.publish
         // bridge below makes this work across instances (redis driver).
-        // The billiards feed rides the same socket but streams at ~25 Hz
-        // during a shot, so it is strictly opt-in via a subscribe message.
+        // A billiards room's feed rides the same socket but only on request
+        // (a subscribe message naming the room) — pages that don't render
+        // the table must not receive it.
         // Chat sockets join rooms by asking (see the chat gateway).
         if (ws.data.kind === 'todos') ws.subscribe(WS_TOPIC_TODOS);
       },
@@ -95,11 +132,14 @@ export function buildApp(container: Container, state: AppState) {
         }
         const parsed = wsSubscriptionValidator.safeParse(payload);
         if (!parsed.ok) return;
-        if (parsed.value.type === 'subscribe') ws.subscribe(WS_TOPIC_BILLIARDS);
-        else ws.unsubscribe(WS_TOPIC_BILLIARDS);
+        const todosSocket = ws as Bun.ServerWebSocket<TodosSocketData>;
+        const { type, roomId } = parsed.value;
+        if (type === 'subscribe') void followBilliards(todosSocket, roomId);
+        else if (todosSocket.data.billiardsRoomId === roomId) unfollowBilliards(todosSocket);
       },
       close(ws: Bun.ServerWebSocket<SocketData>) {
         if (isChatSocket(ws)) void container.chatGateway().close(ws);
+        else unfollowBilliards(ws as Bun.ServerWebSocket<TodosSocketData>);
       },
     },
 
@@ -124,11 +164,9 @@ export async function bridgePubSubToWebSocket(
         server.publish(WS_TOPIC_TODOS, JSON.stringify(message)),
       ),
     await container.pubsub().subscribe(CHANNELS.billiardsUpdated, (message) => {
-      const frame: BilliardsLiveMessage = {
-        channel: 'billiards',
-        snapshot: message as BilliardsLiveMessage['snapshot'],
-      };
-      server.publish(WS_TOPIC_BILLIARDS, JSON.stringify(frame));
+      const { roomId, snapshot } = message as BilliardsRoomUpdate;
+      const frame: BilliardsLiveMessage = { channel: 'billiards', roomId, snapshot };
+      server.publish(billiardsTopic(roomId), JSON.stringify(frame));
     }),
   ];
   return async () => {

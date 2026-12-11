@@ -42,7 +42,10 @@ import type {
   TodoRepository,
   UnitOfWork,
 } from './repositories/types';
-import { BilliardsRoomService } from './services/billiards/room-service';
+import { BilliardsRooms } from './services/billiards/room-service';
+import type { BilliardsRoomStore } from './services/billiards/room-store';
+import { createMemoryRoomStore } from './services/billiards/room-store-memory';
+import { createRedisRoomStore } from './services/billiards/room-store-redis';
 import { ChatService } from './services/chat-service';
 import { FileService } from './services/file-service';
 import { TodoService } from './services/todo-service';
@@ -52,7 +55,8 @@ export interface Container {
   readonly config: ServerConfig;
   readonly log: Logger;
   todoService(): TodoService;
-  billiardsRoom(): BilliardsRoomService;
+  /** Billiards lab and game rooms, kept in a store every instance shares. */
+  billiardsRooms(): BilliardsRooms;
   /** Signs members in through the member server; only with AUTH_DRIVER=oidc. */
   oidcClient(): OidcClient;
   chatService(): ChatService;
@@ -85,6 +89,8 @@ export interface ContainerOverrides {
   pubsub?: PubSub;
   presence?: PresenceStore;
   blobs?: BlobStore;
+  /** Lets tests boot several apps ("instances") on one shared room store. */
+  billiardsRoomStore?: BilliardsRoomStore;
 }
 
 export function createContainer(
@@ -146,13 +152,28 @@ export function createContainer(
       }),
   );
 
-  let billiardsRoomCreated = false;
-  const billiardsRoom = lazy(() => {
-    billiardsRoomCreated = true;
-    return new BilliardsRoomService({
-      // Every room update goes onto the bus; the /ws bridge fans it out to
-      // subscribed sockets (on every instance, with the redis driver).
-      onUpdate: (snapshot) => void pubsub().publish(CHANNELS.billiardsUpdated, snapshot),
+  // Billiards rooms follow PUBSUB_DRIVER like presence: instances that share
+  // a bus share rooms too.
+  let billiardsRoomStoreCreated = false;
+  const billiardsRoomStore = lazy<BilliardsRoomStore>(() => {
+    if (overrides.billiardsRoomStore) return overrides.billiardsRoomStore;
+    billiardsRoomStoreCreated = true;
+    if (config.pubsubDriver === 'redis') {
+      if (!config.redisUrl) throw new Error('REDIS_URL is required when PUBSUB_DRIVER=redis');
+      return createRedisRoomStore(config.redisUrl);
+    }
+    return createMemoryRoomStore();
+  });
+
+  let billiardsRoomsCreated = false;
+  const billiardsRooms = lazy(() => {
+    billiardsRoomsCreated = true;
+    return new BilliardsRooms({
+      store: billiardsRoomStore(),
+      // Every room update goes onto the bus; the /ws bridge fans it out to the
+      // room's subscribed sockets (on every instance, with the redis driver).
+      publish: (update) => void pubsub().publish(CHANNELS.billiardsUpdated, update),
+      log,
     });
   });
 
@@ -196,7 +217,7 @@ export function createContainer(
     config,
     log,
     todoService,
-    billiardsRoom,
+    billiardsRooms,
     oidcClient,
     chatService,
     chatGateway,
@@ -207,7 +228,8 @@ export function createContainer(
       return postgres().ping();
     },
     async dispose() {
-      if (billiardsRoomCreated) billiardsRoom().dispose();
+      if (billiardsRoomsCreated) billiardsRooms().dispose();
+      if (billiardsRoomStoreCreated) await billiardsRoomStore().close();
       await pubsub().close();
       await presence().close();
       if (postgresCreated) await postgres().close();
