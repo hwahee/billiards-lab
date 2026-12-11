@@ -140,24 +140,29 @@ DB_DRIVER=memory AUTH_DRIVER=none bun run dev   # 외부 서비스 없이 바로
 
 ## 코드 배치
 
-| 구성 요소                                          | 경로                                                                       |
-| -------------------------------------------------- | -------------------------------------------------------------------------- |
-| 물리 엔진 (순수 TS, 렌더링 의존성 없음, 포켓 포함) | `src/shared/billiards/physics.ts`                                          |
-| 엔진 테스트 (결정론, 스핀, 쿠션, 충돌, 포켓)       | `src/shared/billiards/physics.test.ts`                                     |
-| 비트 일치 검사 + 최적화 전 엔진 사본               | `src/shared/billiards/physics.determinism.test.ts`, `physics.reference.ts` |
-| 골든 픽스처                                        | `src/shared/billiards/__fixtures__/golden-steps.json`                      |
-| 직렬화 가능한 게임 상태 (배치·타격·진행·트레이)    | `src/shared/billiards/game-state.ts`                                       |
-| 방 통신 규약 (상태 타입, 명령 검증)                | `src/shared/billiards/room.ts`                                             |
-| 서버의 당구 방 (상태 소유, 틱 루프, 차례)          | `src/server/services/billiards/room-service.ts`                            |
-| 방 HTTP 라우트 (`GET`/`POST /api/billiards`)       | `src/server/routes/billiards.ts`                                           |
-| 방 통합 테스트 (HTTP 경유)                         | `src/server/http/billiards.integration.test.ts`                            |
-| 표시용 설정 (공 스펙·색, 기본 타격값)              | `src/client/billiards/config.ts`                                           |
-| 클라이언트 방 상태 (명령 전송, 로컬 궤적 재생)     | `src/client/billiards/use-billiards.ts`                                    |
-| 조준 방식 (등록부, 계약, 공용 모델)                | `src/client/billiards/aim/`                                                |
-| 3D 안의 UI 바탕 (빌보드 규칙, 패널, HUD, 드래그)   | `src/client/billiards/ui/`                                                 |
-| 3D 씬 (테이블, 포켓, 공, 예측 경로)                | `src/client/billiards/scene.tsx`                                           |
-| 컨트롤 패널 (프리셋 선택 포함)                     | `src/client/billiards/controls.tsx`                                        |
-| 페이지                                             | `src/client/pages/billiards-page.tsx`                                      |
+| 구성 요소                                              | 경로                                                                       |
+| ------------------------------------------------------ | -------------------------------------------------------------------------- |
+| 물리 엔진 (순수 TS, 렌더링 의존성 없음, 포켓 포함)     | `src/shared/billiards/physics.ts`                                          |
+| 엔진 테스트 (결정론, 스핀, 쿠션, 충돌, 포켓)           | `src/shared/billiards/physics.test.ts`                                     |
+| 비트 일치 검사 + 최적화 전 엔진 사본                   | `src/shared/billiards/physics.determinism.test.ts`, `physics.reference.ts` |
+| 골든 픽스처                                            | `src/shared/billiards/__fixtures__/golden-steps.json`                      |
+| 직렬화 가능한 게임 상태 (배치·타격·진행·트레이)        | `src/shared/billiards/game-state.ts`                                       |
+| 룸 통신 규약 (룸 종류, 스냅샷, 종류별 명령 검증, 로비) | `src/shared/billiards/room.ts`                                             |
+| 룸에 매이지 않은 테이블 상태 (테이블 종류 꼬리표)      | `src/shared/billiards/table-state.ts`                                      |
+| 룸 타임라인 (기준 상태에서 지금 상태 계산, 명령 적용)  | `src/server/services/billiards/room-timeline.ts`                           |
+| 공유 룸 저장소 (memory / redis, 버전 비교 쓰기)        | `src/server/services/billiards/room-store*.ts`                             |
+| 룸 서비스 (생성·조회·명령, 권한, 정지 방송)            | `src/server/services/billiards/room-service.ts`                            |
+| 룸 HTTP 라우트 (`/api/billiards/rooms`)                | `src/server/routes/billiards.ts`                                           |
+| 룸 통합 테스트 (HTTP, `/ws`, 인스턴스 두 개)           | `src/server/http/billiards*.integration.test.ts`                           |
+| 표시용 설정 (공 스펙·색, 기본 타격값)                  | `src/client/billiards/config.ts`                                           |
+| 클라이언트 룸 상태 (명령 전송, 로컬 궤적 재생)         | `src/client/billiards/use-billiards.ts`                                    |
+| 전체화면 (네이티브 / 페이지 안 대체)                   | `src/client/billiards/use-stage-fullscreen.ts`                             |
+| 게임 HUD (좌석·차례, 초대)                             | `src/client/billiards/game-status.tsx`, `share-room-button.tsx`            |
+| 조준 방식 (등록부, 계약, 공용 모델)                    | `src/client/billiards/aim/`                                                |
+| 3D 안의 UI 바탕 (빌보드 규칙, 패널, HUD, 드래그)       | `src/client/billiards/ui/`                                                 |
+| 3D 씬 (테이블, 포켓, 공, 예측 경로)                    | `src/client/billiards/scene.tsx`                                           |
+| 컨트롤 패널 (실험실 / 게임)                            | `src/client/billiards/controls.tsx`                                        |
+| 로비 / 룸 페이지                                       | `src/client/pages/billiards-lobby-page.tsx`, `billiards-page.tsx`          |
 
 ## 물리 모델 (요약)
 

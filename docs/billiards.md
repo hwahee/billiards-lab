@@ -13,26 +13,31 @@ played back in 3D. Because the engine is a fixed-timestep pure function, the
 
 ## Where things live
 
-| Piece                                                      | Path                                                                       |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Physics engine (pure TS, no rendering deps), incl. pockets | `src/shared/billiards/physics.ts`                                          |
-| Engine tests (determinism, draw/follow, cushions, pockets) | `src/shared/billiards/physics.test.ts`                                     |
-| Bit-identity checks + the pre-optimisation reference       | `src/shared/billiards/physics.determinism.test.ts`, `physics.reference.ts` |
-| Prediction benchmark / golden fixture regeneration         | `scripts/billiards-bench.ts`, `scripts/billiards-golden.ts`                |
-| Serializable game state, presets, placement, tray          | `src/shared/billiards/game-state.ts`                                       |
-| Game-state tests (JSON round-trip, collision log, rack)    | `src/shared/billiards/game-state.test.ts`                                  |
-| Room wire protocol (snapshot type, command validators)     | `src/shared/billiards/room.ts`                                             |
-| Server-authoritative room service (owns state, tick loop)  | `src/server/services/billiards/room-service.ts`                            |
-| Room HTTP surface (`GET`/`POST /api/billiards`)            | `src/server/routes/billiards.ts`                                           |
-| Room integration tests (over HTTP)                         | `src/server/http/billiards.integration.test.ts`                            |
-| Presentation config (ball specs/colours, default shot)     | `src/client/billiards/config.ts`                                           |
-| Client room state (commands, local shot replay)            | `src/client/billiards/use-billiards.ts`                                    |
-| UI substrate (billboard rule, panels, HUD, drag)           | `src/client/billiards/ui/`                                                 |
-| Billboard maths tests                                      | `src/client/billiards/ui/billboard.test.ts`                                |
-| Aim schemes (registry, contract, shared model)             | `src/client/billiards/aim/`                                                |
-| 3D scene (table, pockets, balls, prediction lines)         | `src/client/billiards/scene.tsx`                                           |
-| Control panel (incl. preset selector)                      | `src/client/billiards/controls.tsx`                                        |
-| Page                                                       | `src/client/pages/billiards-page.tsx`                                      |
+| Piece                                                           | Path                                                                       |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Physics engine (pure TS, no rendering deps), incl. pockets      | `src/shared/billiards/physics.ts`                                          |
+| Engine tests (determinism, draw/follow, cushions, pockets)      | `src/shared/billiards/physics.test.ts`                                     |
+| Bit-identity checks + the pre-optimisation reference            | `src/shared/billiards/physics.determinism.test.ts`, `physics.reference.ts` |
+| Prediction benchmark / golden fixture regeneration              | `scripts/billiards-bench.ts`, `scripts/billiards-golden.ts`                |
+| Serializable game state, presets, placement, tray               | `src/shared/billiards/game-state.ts`                                       |
+| Game-state tests (JSON round-trip, collision log, rack)         | `src/shared/billiards/game-state.test.ts`                                  |
+| Room wire protocol (kinds, snapshots, per-kind commands, lobby) | `src/shared/billiards/room.ts`                                             |
+| Room-free table state (tagged with the table kind)              | `src/shared/billiards/table-state.ts`                                      |
+| Room timeline (anchored records, materialize, commands)         | `src/server/services/billiards/room-timeline.ts`                           |
+| Shared room store (memory / redis, compare-and-set)             | `src/server/services/billiards/room-store*.ts`                             |
+| Rooms service (create/read/command, access, rest broadcast)     | `src/server/services/billiards/room-service.ts`                            |
+| Room HTTP surface (`/api/billiards/rooms`)                      | `src/server/routes/billiards.ts`                                           |
+| Room integration tests (HTTP, `/ws`, two instances)             | `src/server/http/billiards*.integration.test.ts`                           |
+| Presentation config (ball specs/colours, default shot)          | `src/client/billiards/config.ts`                                           |
+| Client room state (commands, local shot replay)                 | `src/client/billiards/use-billiards.ts`                                    |
+| Fullscreen (native, immersive fallback)                         | `src/client/billiards/use-stage-fullscreen.ts`                             |
+| Game HUD (seats/turn, invite)                                   | `src/client/billiards/game-status.tsx`, `share-room-button.tsx`            |
+| UI substrate (billboard rule, panels, HUD, drag)                | `src/client/billiards/ui/`                                                 |
+| Billboard maths tests                                           | `src/client/billiards/ui/billboard.test.ts`                                |
+| Aim schemes (registry, contract, shared model)                  | `src/client/billiards/aim/`                                                |
+| 3D scene (table, pockets, balls, prediction lines)              | `src/client/billiards/scene.tsx`                                           |
+| Control panel (lab / game)                                      | `src/client/billiards/controls.tsx`                                        |
+| Lobby / room pages                                              | `src/client/pages/billiards-lobby-page.tsx`, `billiards-page.tsx`          |
 
 ## Rooms
 
