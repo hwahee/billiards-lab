@@ -2022,6 +2022,148 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
   outline-offset: 3px;
 }
 
+/* ── Spin HUD (hit-point pad + curve), bottom-left of the view ──────────── */
+.spin-hud {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: rgb(11 18 26 / 0.82);
+  border: var(--border-width) solid rgb(244 239 226 / 0.18);
+  border-radius: var(--radius-surface);
+}
+
+.spin-hud__pad {
+  width: 5rem;
+  height: 5rem;
+  flex-shrink: 0;
+  cursor: pointer;
+  touch-action: none;
+  border-radius: var(--radius-full);
+}
+
+.spin-hud__pad svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.spin-hud__face {
+  fill: #f4efe2;
+  stroke: rgb(11 18 26 / 0.4);
+  stroke-width: 1.5;
+}
+
+.spin-hud__guide {
+  fill: none;
+  stroke: rgb(11 18 26 / 0.22);
+  stroke-width: 1.5;
+}
+
+.spin-hud__offset {
+  stroke: rgb(200 40 40 / 0.55);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.spin-hud__tip {
+  fill: #c82828;
+  stroke: #fff;
+  stroke-width: 2;
+}
+
+.spin-hud__side {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-1);
+  width: 6.5rem;
+}
+
+.spin-hud__caption {
+  font-size: var(--font-size-sm);
+  color: rgb(244 239 226 / 0.75);
+  line-height: 1;
+}
+
+/* The touch target is the full 2.75rem row; the track drawn inside is thin. */
+.spin-hud__curve {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-inline: 0.6rem;
+  cursor: pointer;
+  touch-action: none;
+  border-radius: var(--radius-control);
+}
+
+.spin-hud__curve-track {
+  position: relative;
+  flex: 1;
+  height: 0.5rem;
+  border-radius: var(--radius-full);
+  background: rgb(244 239 226 / 0.2);
+}
+
+.spin-hud__curve-mid {
+  position: absolute;
+  top: -0.25rem;
+  bottom: -0.25rem;
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  background: rgb(244 239 226 / 0.45);
+}
+
+.spin-hud__curve-thumb {
+  position: absolute;
+  top: 50%;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-left: -0.55rem;
+  border-radius: var(--radius-full);
+  background: #f4efe2;
+  border: 2px solid #c82828;
+  transform: translateY(-50%);
+}
+
+.spin-hud__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+}
+
+.spin-hud__readout {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.2;
+  color: rgb(244 239 226 / 0.85);
+  white-space: nowrap;
+}
+
+.spin-hud__footer .btn,
+.spin-hud__footer .btn:hover {
+  flex-shrink: 0;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  justify-content: center;
+  color: #f4efe2;
+  background: rgb(11 18 26 / 0.72);
+  border-color: rgb(244 239 226 / 0.22);
+}
+
+.spin-hud__pad:focus-visible,
+.spin-hud__curve:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: 3px;
+}
+
 /* ── Aim readout in the side panel ────────────────────────────────────────── */
 .billiards-aim-readout {
   display: flex;
@@ -2033,7 +2175,8 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
   font-size: var(--font-size-sm);
 }
 
-.billiards-aim-hint {
+.billiards-aim-hint,
+.billiards-spin-hint {
   margin: var(--space-1) 0 0;
   font-size: var(--font-size-sm);
 }
@@ -2041,45 +2184,237 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
 /* ── Billiards ────────────────────────────────────────────────────────────── */
 /* Break out of the 60rem app shell: the 3D canvas needs the room. */
 .billiards-page {
-  width: calc(100vw - 2 * var(--space-4));
-  max-width: 88rem;
-  margin-left: 50%;
-  transform: translateX(-50%);
+  --billiards-page-width: min(100vw - 2 * var(--space-4), 88rem);
+  width: var(--billiards-page-width);
+  /* Centred by margin, not by `transform`: a transformed ancestor would
+     become the containing block of the immersive stage's `position: fixed`
+     and pin it to this box instead of the viewport. */
+  margin-left: calc(50% - var(--billiards-page-width) / 2);
 }
 
 .billiards-header {
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-3);
 }
 
-.billiards-header h2 {
-  margin: 0 0 var(--space-1);
+/* Back and the title on one row: every line above the table pushes it down
+   the first screen. On a phone the back button is its arrow alone. */
+.billiards-header__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-1) calc(-1 * var(--control-padding-x));
+}
+
+.billiards-header__bar .btn {
+  flex: none;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  justify-content: center;
+}
+
+.billiards-header__back-text {
+  display: none;
+}
+
+.billiards-header__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--font-size-lg);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .billiards-header p {
   margin: 0;
 }
 
-.billiards-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 23rem;
-  gap: var(--space-4);
-  align-items: start;
+/* On a phone every line above the table pushes the table off the first
+   screen: the explanatory line waits for a wider screen. */
+.billiards-header__description {
+  display: none;
 }
 
-@media (max-width: 64rem) {
-  .billiards-layout {
-    grid-template-columns: 1fr;
+@media (min-width: 48rem) {
+  .billiards-header__title {
+    font-size: var(--font-size-xl);
+  }
+
+  .billiards-header__back-text,
+  .billiards-header__description {
+    display: block;
   }
 }
 
+/* Phone first: the table, then the controls under it; side by side from 64rem. */
+.billiards-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+@media (min-width: 64rem) {
+  .billiards-layout {
+    grid-template-columns: minmax(0, 1fr) 23rem;
+    gap: var(--space-4);
+  }
+}
+
+/* On a phone the table must leave room on screen for the seats above it. */
 .billiards-canvas {
   position: relative;
-  height: min(68vh, 36rem);
-  min-height: 20rem;
+  height: min(60svh, 30rem);
+  min-height: 18rem;
   border-radius: var(--radius-surface);
   overflow: hidden;
   border: var(--border-width) solid var(--color-border);
   background: #101820;
+}
+
+@media (min-width: 64rem) {
+  .billiards-canvas {
+    height: min(68vh, 36rem);
+    min-height: 20rem;
+  }
+}
+
+/* ── The stage filling the screen ─────────────────────────────────────────
+   Immersive: from inside the page — always for a game, the fallback for a
+   lab where the browser has no element fullscreen (iPhone Safari). Native:
+   the browser's own fullscreen on the same element. Either way the view is
+   edge to edge and the HUD keeps clear of the notch and the home bar. */
+.billiards-canvas--immersive {
+  position: fixed;
+  inset: 0;
+  z-index: 20; /* above the site header and footer */
+  height: 100vh; /* fallback for browsers without dynamic viewport units */
+  height: 100dvh;
+  min-height: 0;
+}
+
+.billiards-canvas--fullscreen {
+  border: 0;
+  border-radius: 0;
+  overscroll-behavior: none;
+}
+
+.billiards-canvas:fullscreen {
+  width: 100%;
+  height: 100%;
+}
+
+.billiards-canvas--fullscreen .hud-layer {
+  inset: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0)
+    env(safe-area-inset-left, 0);
+  border-radius: 0;
+}
+
+html.billiards-immersive,
+html.billiards-immersive body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* The reserved scrollbar gutter (see the overlay rules) would otherwise
+   stay as a strip beside a stage that is meant to be edge to edge. */
+html.billiards-immersive,
+html:has(.billiards-canvas:fullscreen) {
+  scrollbar-gutter: auto;
+}
+
+/* A game page is the stage alone; keep the shell from scrolling behind it. */
+.billiards-page--game {
+  min-height: 0;
+}
+
+/* HUD controls over the view: dark glass, thumb-sized. */
+.hud-toolbar {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.hud-toolbar .btn,
+.hud-room-bar .btn,
+.hud-toolbar .btn:hover,
+.hud-room-bar .btn:hover {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  justify-content: center;
+  color: #f4efe2;
+  background: rgb(11 18 26 / 0.72);
+  border-color: rgb(244 239 226 / 0.22);
+}
+
+/* The top-left widgets give way to the toolbar in the other corner. */
+.billiards-canvas .hud-layer__slot--top-left {
+  max-width: min(22rem, calc(100% - 4.5rem));
+}
+
+.hud-room-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* A game's toolbar holds up to three buttons. */
+.billiards-canvas--game .hud-layer__slot--top-left {
+  max-width: calc(100% - 11rem);
+}
+
+/* The bottom-left (spin, aim HUD) gives way to the turn button / Controls. */
+.billiards-canvas--game .hud-layer__slot--bottom-left,
+.billiards-canvas--immersive .hud-layer__slot--bottom-left {
+  max-width: calc(100% - 9.5rem);
+}
+
+.hud-room-bar__title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
+}
+
+/* The turn, bottom-right under the thumb; it opens the seats. */
+.hud-turn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 3rem;
+  padding: 0 var(--space-4);
+  font: inherit;
+  font-weight: 600;
+  color: #f4efe2;
+  background: rgb(11 18 26 / 0.78);
+  border: 2px solid rgb(244 239 226 / 0.28);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.hud-turn:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.hud-turn--call {
+  color: var(--color-primary-contrast);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.hud-turn--success {
+  border-color: var(--color-success);
+}
+
+.hud-turn--warning {
+  border-color: var(--color-warning);
 }
 
 .billiards-side {
@@ -2106,13 +2441,42 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
   font-size: var(--font-size-body);
 }
 
+/* Phone first: label and value on one line, a full-width (thumb-sized)
+   range under them; one row of three from 30rem. */
 .billiards-slider {
   display: grid;
-  grid-template-columns: 9.5rem minmax(0, 1fr) 5.5rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'label value'
+    'range range';
   align-items: center;
-  gap: var(--space-2);
+  column-gap: var(--space-2);
   padding-block: 2px;
   font-size: var(--font-size-sm);
+}
+
+.billiards-slider__label {
+  grid-area: label;
+}
+
+.billiards-slider__value {
+  grid-area: value;
+}
+
+.billiards-slider input[type='range'] {
+  grid-area: range;
+  min-height: 2.75rem;
+}
+
+@media (min-width: 30rem) {
+  .billiards-slider {
+    grid-template-columns: 9.5rem minmax(0, 1fr) 5.5rem;
+    grid-template-areas: 'label range value';
+  }
+
+  .billiards-slider input[type='range'] {
+    min-height: 0;
+  }
 }
 
 .billiards-slider__label {
@@ -2136,6 +2500,113 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: var(--space-2);
+}
+
+/* Big, evenly shared buttons on a phone; natural widths once there is room. */
+.billiards-actions .btn {
+  flex: 1 1 auto;
+  min-height: 2.75rem;
+}
+
+@media (min-width: 64rem) {
+  .billiards-actions .btn {
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+}
+
+.billiards-loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.billiards-unavailable {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 32rem;
+}
+
+.billiards-unavailable__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.billiards-unavailable__actions .btn {
+  flex: 1 1 10rem;
+  min-height: 3rem;
+}
+
+/* ── Seats (the seats sheet of a game) ────────────────────────────────── */
+.billiards-seat-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.billiards-seat-picker > .btn {
+  min-height: 3rem;
+  justify-content: center;
+}
+
+.billiards-seats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.billiards-seat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 3.5rem;
+  padding: var(--space-2);
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  cursor: default;
+}
+
+.billiards-seat__label {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.billiards-seat__state {
+  font-weight: 600;
+}
+
+/* A seat you can take: looks like the primary action it is. */
+.billiards-seat--free:not(:disabled) {
+  cursor: pointer;
+  border-style: dashed;
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.billiards-seat--mine {
+  border-color: var(--color-primary);
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+}
+
+/* The seat to play: an accent stripe along the top. */
+.billiards-seat--active {
+  border-top: 4px solid var(--color-success);
+}
+
+.billiards-seat:disabled:not(.billiards-seat--mine) {
+  opacity: 0.7;
+}
+
+.billiards-seat:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: 2px;
 }
 
 .billiards-cue-potted-hint {
@@ -2220,4 +2691,187 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
 
 :root[data-theme='dark'] .brand-logo--dark {
   display: inline;
+}
+
+/* ── Billiards lobby ──────────────────────────────────────────────────────── */
+/* Phone first: one column of full-width, thumb-sized targets (≥ 3rem tall);
+   from 48rem the halves sit side by side. */
+.billiards-lobby {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.billiards-lobby__header h2 {
+  margin: 0 0 var(--space-1);
+}
+
+.billiards-lobby__header p {
+  margin: 0;
+}
+
+.billiards-lobby__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+@media (min-width: 48rem) {
+  .billiards-lobby__columns {
+    grid-template-columns: minmax(0, 18rem) minmax(0, 1fr);
+  }
+
+  /* The open-games list takes the tall right column. */
+  .billiards-lobby__list {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+.billiards-lobby__list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.billiards-lobby__list-header h3 {
+  margin: 0;
+}
+
+.billiards-lobby__list-header .btn {
+  min-width: 3rem;
+  min-height: 3rem;
+}
+
+.billiards-lobby__hint {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.billiards-lobby__status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.billiards-lobby__cta {
+  margin-top: var(--space-3);
+}
+
+.billiards-lobby__cta .btn {
+  width: 100%;
+  min-height: 3rem;
+}
+
+/* Variant choice: two big radio cards instead of a small native select. */
+.billiards-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.billiards-choice__option {
+  position: relative;
+  display: flex;
+}
+
+.billiards-choice__option input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+}
+
+.billiards-choice__label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.5rem;
+  padding: var(--space-2);
+  text-align: center;
+  font-weight: 600;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.billiards-choice__option input:checked + .billiards-choice__label {
+  border-color: var(--color-primary);
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+  color: var(--color-primary);
+}
+
+.billiards-choice__option input:focus-visible + .billiards-choice__label {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.billiards-room-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* A whole-row link: the entire card is the tap target. */
+.billiards-room-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 3.5rem;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.billiards-room-row:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.billiards-room-row__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.billiards-room-row__title {
+  font-weight: 600;
+}
+
+.billiards-room-row__meta {
+  font-size: var(--font-size-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.billiards-room-row__seats {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-size: var(--font-size-sm);
+  flex-shrink: 0;
+}
+
+.billiards-room-row__chevron {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
 }

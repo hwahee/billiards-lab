@@ -302,7 +302,8 @@ function BallMeshes({ sim, scope }: { sim: BilliardsSim; scope: DragScope }) {
             else meshRefs.current.delete(spec.id);
           }}
           onPointerDown={(e: ThreeEvent<PointerEvent>) => {
-            if (sim.phase !== 'idle') return;
+            // Labs place any ball; a game only the cue ball, with ball in hand.
+            if (!sim.canPlaceBall(spec.id) || sim.phase !== 'idle') return;
             const ball = sim.gameRef.current.balls.find((b) => b.id === spec.id);
             if (!ball) return;
             if (potAnimRef.current.has(spec.id)) return; // mid pocket animation, not grabbable yet
@@ -310,7 +311,7 @@ function BallMeshes({ sim, scope }: { sim: BilliardsSim; scope: DragScope }) {
             scope.claim(`${BALL_DRAG_PREFIX}${spec.id}`);
           }}
           onPointerOver={(e: ThreeEvent<PointerEvent>) => {
-            if (sim.phase !== 'idle') return;
+            if (!sim.canPlaceBall(spec.id) || sim.phase !== 'idle') return;
             e.stopPropagation();
             setHoveredId(spec.id);
           }}
@@ -412,6 +413,10 @@ function StrikeButton({ sim, label }: { sim: BilliardsSim; label: string }) {
   );
 }
 
+/** Opening camera positions (metres; the table is centred on the origin, long axis along x). */
+const LANDSCAPE_CAMERA: [number, number, number] = [0, 2.1, 1.9];
+const PORTRAIT_CAMERA: [number, number, number] = [-1.9, 4.1, 0];
+
 export function BilliardsScene({
   sim,
   prediction,
@@ -430,9 +435,16 @@ export function BilliardsScene({
   // camera controls down. Created outside the canvas so OrbitControls can
   // see it; provided inside, since context does not cross that boundary.
   const dragScope = useDragScope();
+  // The opening view only (orbiting takes over from there). A phone held
+  // upright sees the table from behind its head end, long axis running up
+  // the screen — the landscape view would leave the table a thin strip
+  // between two dark bands.
+  const [cameraPosition] = useState(() =>
+    window.matchMedia('(orientation: portrait)').matches ? PORTRAIT_CAMERA : LANDSCAPE_CAMERA,
+  );
 
   return (
-    <Canvas shadows dpr={[1, 2]} camera={{ position: [0, 2.1, 1.9], fov: 42 }}>
+    <Canvas shadows dpr={[1, 2]} camera={{ position: cameraPosition, fov: 42 }}>
       <color attach="background" args={['#101820']} />
       <ambientLight intensity={0.5} />
       <directionalLight

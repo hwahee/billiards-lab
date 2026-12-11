@@ -1,248 +1,272 @@
 /**
- * Server-authoritative billiards room.
+ * Billiards rooms — many of them, shared by every server instance.
  *
- * This service OWNS the game: the serializable state, the physics
- * coefficients and the sim phase all live here, and physics steps run only
- * here. Clients never integrate — they send commands (validated at the
- * route) and render the snapshots this service hands back.
+ * Rooms live in the shared {@link BilliardsRoomStore} as anchored records
+ * (see ./room-timeline): no instance owns a room and nothing ticks it. A
+ * command is load → materialize to now → apply → compare-and-set write,
+ * retried when another instance wrote first; a read just materializes.
  *
- * While a shot is in flight the room drives itself with a wall-clock timer:
- * each tick feeds elapsed time into a fixed-step accumulator, so the
- * trajectory is the same deterministic SIM_DT sequence regardless of timer
- * jitter (the same scheme the client's render loop used before the
- * migration). When every ball is at rest the timer stops and the room goes
- * idle.
+ * Broadcasts (`publish`, wired onto the pub/sub bus and from there to the
+ * room's /ws topic on every instance) deliberately do NOT stream rolling
+ * balls. The engine is deterministic, so a client that receives the strike
+ * echo replays the identical trajectory locally, and a shot needs exactly
+ * two broadcasts: the command echo that starts it (phase `running`) and the
+ * at-rest snapshot (final positions + the turn flip). Every other applied
+ * command still echoes a snapshot. The at-rest broadcast comes from a timer
+ * set by whichever instance last left the room running; the store's
+ * compare-and-set makes sure only one instance writes and announces it. If
+ * that instance dies the room still comes to rest — every read materializes
+ * it — only the push is lost, and the clients' watchdog poll covers that.
  *
- * `onUpdate` is the broadcast hook, and it deliberately does NOT stream the
- * rolling balls. Because the engine is deterministic, a client that receives
- * the post-strike snapshot can replay the identical trajectory locally, so a
- * shot needs exactly two broadcasts: the command echo that starts it
- * (phase `running`, velocities set) and the at-rest snapshot when the room
- * settles (authoritative final positions + the turn flip). Every other
- * applied command still echoes a snapshot — mid-shot mutations (params,
- * pause/step, tray settling) rebase the clients' local replays. The
- * container wires the hook onto the pub/sub bus, which the /ws bridge fans
- * out to every subscribed client — across instances with the redis driver.
+ * Who may do what:
+ *   - a lab is its owner's alone: another member gets 403, a guest 401
+ *     (labs made with AUTH_DRIVER=none have no owner and are open to all);
+ *   - a game is open to everyone, guests included (CLAUDE.md); turns are
+ *     enforced by the timeline rules.
  */
+import type { CreateRoomInput } from '@shared/billiards/room';
 import {
-  advanceGameState,
-  GAME_PRESETS,
-  placeBall,
-  settleBallIntoTray,
-  strikeBall,
-  type BilliardsGameState,
-  type BilliardsVariant,
-} from '@shared/billiards/game-state';
-import { DEFAULT_PARAMS, isAtRest, SIM_DT, type PhysicsParams } from '@shared/billiards/physics';
-import type {
-  BilliardsCommand,
-  BilliardsPlayer,
-  BilliardsRoomSnapshot,
-  PlayerSeat,
-  RoomPhase,
+  gameCommandValidator,
+  labCommandValidator,
+  roomIdValidator,
+  type BilliardsLobby,
+  type BilliardsRoomSnapshot,
 } from '@shared/billiards/room';
 
-import { ForbiddenError } from '../../lib/errors';
+import { requireMember, type Caller } from '../../auth/session';
+import { ForbiddenError, NotFoundError, UnauthorizedError } from '../../lib/errors';
+import type { Logger } from '../../lib/log';
+import { ownerKeyOf, type BilliardsRoomStore } from './room-store';
+import {
+  applyGameCommand,
+  applyLabCommand,
+  createRoomRecord,
+  materialize,
+  restAtMs,
+  toSnapshot,
+  toSummary,
+  type BilliardsRoomRecord,
+} from './room-timeline';
 
-/** Self-drive timer period (ms) while a shot is in flight. */
-const TICK_MS = 20;
-/** Cap on how much wall clock one tick may consume (timer stalls, debugger). */
-const MAX_TICK_ELAPSED_MS = 250;
-/** One UI "step" while paused: 1/60 s of simulation. */
-const PAUSE_STEP_STEPS = Math.round(1 / 60 / SIM_DT);
-
-export interface BilliardsRoomDeps {
-  /** Called after every applied command and once when a shot comes to rest. */
-  onUpdate?: (snapshot: BilliardsRoomSnapshot) => void;
+/** What goes onto the pub/sub bus for every room update. */
+export interface BilliardsRoomUpdate {
+  roomId: string;
+  snapshot: BilliardsRoomSnapshot;
 }
 
-export class BilliardsRoomService {
-  private variant: BilliardsVariant = 'carom';
-  private game: BilliardsGameState = GAME_PRESETS.carom.createState();
-  private phase: RoomPhase = 'idle';
-  private params: PhysicsParams = DEFAULT_PARAMS;
-  private simSpeed = 1;
-  private generation = 0;
-  private accumulatorS = 0;
-  private timer: ReturnType<typeof setInterval> | null = null;
-  private lastTickMs = 0;
-  private players: BilliardsPlayer[] = [];
-  private activeSeat: PlayerSeat = 1;
+export interface BilliardsRoomsDeps {
+  store: BilliardsRoomStore;
+  /** Called with every applied command's result and once when a shot comes to rest. */
+  publish: (update: BilliardsRoomUpdate) => void;
+  log: Logger;
+  /** Wall clock (ms); injectable for tests. */
+  now?: () => number;
+}
 
-  constructor(private readonly deps: BilliardsRoomDeps = {}) {}
+/** Compare-and-set attempts before a command gives up (only under heavy contention). */
+const MAX_WRITE_ATTEMPTS = 8;
+/** Fire the at-rest check a hair after the computed rest instant. */
+const REST_SLACK_MS = 5;
+/** Most game rooms the lobby lists. */
+const LOBBY_LIMIT = 50;
+/** How often an instance keeps the rooms its sockets watch from expiring. */
+const WATCH_TOUCH_MS = 20_000;
 
-  /** A detached copy — callers can hold or serialize it freely. */
-  snapshot(): BilliardsRoomSnapshot {
-    return structuredClone({
-      variant: this.variant,
-      phase: this.phase,
-      generation: this.generation,
-      simSpeed: this.simSpeed,
-      params: this.params,
-      game: this.game,
-      players: this.players,
-      activeSeat: this.activeSeat,
+/** 10 random lowercase hex characters (roomIdValidator). */
+function newRoomId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(5)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+}
+
+/** Throws unless `caller` may see and use `record`. */
+function assertCanUse(record: BilliardsRoomRecord, caller: Caller): void {
+  if (record.kind !== 'lab' || record.ownerId === null || caller.kind === 'anyone') return;
+  if (caller.kind === 'guest') throw new UnauthorizedError();
+  if (caller.userId !== record.ownerId) throw new ForbiddenError('not this member’s lab');
+}
+
+type Apply = (record: BilliardsRoomRecord, nowMs: number) => void;
+
+/** Validates `body` against the command set of the room's kind (400 otherwise). */
+function parseCommand(record: BilliardsRoomRecord, body: unknown): Apply {
+  if (record.kind === 'lab') {
+    const command = labCommandValidator.parse(body);
+    return (target, nowMs) => applyLabCommand(target, command, nowMs);
+  }
+  const command = gameCommandValidator.parse(body);
+  return (target, nowMs) => applyGameCommand(target, command, nowMs);
+}
+
+export class BilliardsRooms {
+  private readonly now: () => number;
+  private readonly restTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Sockets on THIS instance following each room. */
+  private readonly watchers = new Map<string, number>();
+  private touchTimer: ReturnType<typeof setInterval> | null = null;
+  private disposed = false;
+
+  constructor(private readonly deps: BilliardsRoomsDeps) {
+    this.now = deps.now ?? Date.now;
+  }
+
+  /** Opens a room. A lab needs a signed-in member (401 for a guest) and becomes theirs. */
+  async create(input: CreateRoomInput, caller: Caller): Promise<BilliardsRoomSnapshot> {
+    let ownerId: string | null = null;
+    if (input.kind === 'lab') {
+      requireMember(caller);
+      if (caller.kind === 'member') ownerId = caller.userId;
+    }
+    for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt += 1) {
+      const record = createRoomRecord({
+        id: newRoomId(),
+        kind: input.kind,
+        variant: input.variant ?? 'carom',
+        ownerId,
+        nowMs: this.now(),
+      });
+      if (await this.deps.store.create(record)) return toSnapshot(record);
+    }
+    throw new Error('could not allocate a billiards room id');
+  }
+
+  /** Every live game, plus the caller's own labs. */
+  async lobby(caller: Caller): Promise<BilliardsLobby> {
+    const ownerKey =
+      caller.kind === 'member'
+        ? ownerKeyOf(caller.userId)
+        : caller.kind === 'anyone'
+          ? ownerKeyOf(null)
+          : null;
+    const [games, labs] = await Promise.all([
+      this.deps.store.listGames(LOBBY_LIMIT),
+      ownerKey === null ? Promise.resolve([]) : this.deps.store.listLabs(ownerKey),
+    ]);
+    return { games: games.map(toSummary), labs: labs.map(toSummary) };
+  }
+
+  /** The room as it is right now (read-only: nothing is written). */
+  async snapshot(id: string, caller: Caller): Promise<BilliardsRoomSnapshot> {
+    const record = await this.load(id);
+    assertCanUse(record, caller);
+    return toSnapshot(materialize(record, this.now()));
+  }
+
+  /**
+   * Applies one command (validated against the room's kind) and returns
+   * the resulting snapshot. Commands illegal in the current phase are
+   * no-ops that still return — and broadcast — the authoritative state.
+   */
+  async command(id: string, body: unknown, caller: Caller): Promise<BilliardsRoomSnapshot> {
+    let stored = await this.load(id);
+    assertCanUse(stored, caller);
+    const apply = parseCommand(stored, body);
+    for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt += 1) {
+      const nowMs = this.now();
+      const next = materialize(stored, nowMs);
+      apply(next, nowMs);
+      next.version = stored.version + 1;
+      if (await this.deps.store.replace(next, stored.version)) {
+        const snapshot = toSnapshot(next);
+        this.deps.publish({ roomId: id, snapshot });
+        this.scheduleRest(next);
+        return snapshot;
+      }
+      stored = await this.load(id); // someone else wrote first: start over from theirs
+    }
+    throw new Error(`billiards room ${id} is too busy to write`);
+  }
+
+  /** Whether `caller` may follow the room's live feed (false for unknown rooms too). */
+  async canWatch(id: string, caller: Caller): Promise<boolean> {
+    try {
+      assertCanUse(await this.load(id), caller);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** A socket on this instance started following `id`: keep the room alive while it does. */
+  watch(id: string): void {
+    const count = this.watchers.get(id) ?? 0;
+    this.watchers.set(id, count + 1);
+    if (count === 0) this.touch([id]);
+    if (!this.touchTimer && !this.disposed) {
+      this.touchTimer = setInterval(() => this.touch([...this.watchers.keys()]), WATCH_TOUCH_MS);
+      this.touchTimer.unref?.();
+    }
+  }
+
+  unwatch(id: string): void {
+    const count = (this.watchers.get(id) ?? 0) - 1;
+    if (count > 0) this.watchers.set(id, count);
+    else this.watchers.delete(id);
+    if (this.watchers.size === 0 && this.touchTimer) {
+      clearInterval(this.touchTimer);
+      this.touchTimer = null;
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const timer of this.restTimers.values()) clearTimeout(timer);
+    this.restTimers.clear();
+    if (this.touchTimer) clearInterval(this.touchTimer);
+    this.touchTimer = null;
+  }
+
+  private async load(id: string): Promise<BilliardsRoomRecord> {
+    const record = roomIdValidator.safeParse(id).ok ? await this.deps.store.get(id) : null;
+    if (!record) throw new NotFoundError('billiardsRoom', id);
+    return record;
+  }
+
+  private touch(ids: string[]): void {
+    if (ids.length === 0) return;
+    this.deps.store.touch(ids).catch((error: unknown) => {
+      this.deps.log.error('billiards room touch failed', { error: String(error) });
     });
   }
 
-  /**
-   * Applies one client command and returns the resulting snapshot. Commands
-   * that are illegal in the current phase (strike while running, placeBall
-   * while running, …) are no-ops — the caller still gets the authoritative
-   * state back.
-   */
-  command(command: BilliardsCommand): BilliardsRoomSnapshot {
-    switch (command.type) {
-      case 'strike':
-        this.strike(command.shot, command.playerId);
-        break;
-      case 'join':
-        this.join(command.playerId);
-        break;
-      case 'leave':
-        this.players = this.players.filter((p) => p.playerId !== command.playerId);
-        break;
-      case 'reset':
-        this.replaceGame(this.variant);
-        break;
-      case 'variant':
-        this.replaceGame(command.variant);
-        break;
-      case 'params':
-        this.params = command.params;
-        break;
-      case 'simSpeed':
-        this.simSpeed = command.simSpeed;
-        break;
-      case 'togglePause':
-        this.togglePause();
-        break;
-      case 'stepOnce':
-        if (this.phase === 'paused') this.advance(PAUSE_STEP_STEPS);
-        break;
-      case 'placeBall':
-        if (this.phase === 'idle') {
-          placeBall(this.game, this.table, this.params, command.ballId, command.x, command.y);
-        }
-        break;
-      case 'settleIntoTray':
-        settleBallIntoTray(this.game, this.table, command.ballId);
-        break;
-    }
-    const snapshot = this.snapshot();
-    // Broadcast command results too: other clients must see strikes, resets
-    // and drags, not only the self-driven ticks in between.
-    this.deps.onUpdate?.(snapshot);
-    return snapshot;
-  }
-
-  /**
-   * Advances the room by `elapsedMs` of wall clock (clamped) through the
-   * fixed-step accumulator. Public so tests can drive time explicitly; the
-   * internal timer calls this with real elapsed time.
-   */
-  tick(elapsedMs: number): void {
-    if (this.phase !== 'running') return;
-    this.accumulatorS += (Math.min(elapsedMs, MAX_TICK_ELAPSED_MS) / 1000) * this.simSpeed;
-    const steps = Math.floor(this.accumulatorS / SIM_DT);
-    if (steps > 0) {
-      this.accumulatorS -= steps * SIM_DT;
-      this.advance(steps);
-    }
-  }
-
-  /** Stops the self-drive timer; the room can be resumed by a new command. */
-  dispose(): void {
-    this.stopLoop();
-  }
-
-  private get table() {
-    return GAME_PRESETS[this.variant].table;
-  }
-
-  /** Turn enforcement is active only while both seats are taken. */
-  private get matchActive(): boolean {
-    return this.players.length === 2;
-  }
-
-  private join(playerId: string): void {
-    if (this.players.some((p) => p.playerId === playerId)) return; // already seated
-    const taken = new Set(this.players.map((p) => p.seat));
-    const seat: PlayerSeat | null = !taken.has(1) ? 1 : !taken.has(2) ? 2 : null;
-    if (seat !== null) this.players.push({ playerId, seat });
-    // Both seats full: the caller simply stays a spectator.
-  }
-
-  private strike(
-    shot: Extract<BilliardsCommand, { type: 'strike' }>['shot'],
-    playerId?: string,
-  ): void {
-    if (this.matchActive) {
-      const player = this.players.find((p) => p.playerId === playerId);
-      if (player?.seat !== this.activeSeat) {
-        throw new ForbiddenError('not this player’s turn');
-      }
-    }
-    if (this.phase !== 'idle') return;
-    const cue = this.game.balls.find((b) => b.id === GAME_PRESETS[this.variant].cueBallId);
-    if (!cue || cue.potted) return; // must be placed back onto the table first
-    strikeBall(this.game, cue.id, shot);
-    this.phase = 'running';
-    this.startLoop();
-  }
-
-  private replaceGame(variant: BilliardsVariant): void {
-    this.stopLoop();
-    this.variant = variant;
-    this.game = GAME_PRESETS[variant].createState();
-    this.phase = 'idle';
-    this.generation += 1;
-    this.accumulatorS = 0;
-    // Fresh rack, fresh turn cycle (seated players stay seated).
-    this.activeSeat = 1;
-  }
-
-  private togglePause(): void {
-    if (this.phase === 'running') {
-      this.stopLoop();
-      this.phase = 'paused';
-    } else if (this.phase === 'paused') {
-      this.phase = 'running';
-      this.startLoop();
-    }
-  }
-
-  private advance(steps: number): void {
-    advanceGameState(this.game, this.table, this.params, steps);
-    if (this.phase !== 'idle' && isAtRest(this.game.balls, this.params)) {
-      this.stopLoop();
-      this.phase = 'idle';
-      this.accumulatorS = 0;
-      // Turn ends when every ball has come to rest.
-      if (this.matchActive) this.activeSeat = this.activeSeat === 1 ? 2 : 1;
-      // The shot-ended broadcast: authoritative final state + the turn flip.
-      this.deps.onUpdate?.(this.snapshot());
-    }
-  }
-
-  private startLoop(): void {
-    if (this.timer) return;
-    this.lastTickMs = Date.now();
-    this.timer = setInterval(() => {
-      const now = Date.now();
-      const elapsed = now - this.lastTickMs;
-      this.lastTickMs = now;
-      // No per-tick broadcasts: clients replay the deterministic trajectory
-      // locally; advance() emits the single at-rest snapshot when it ends.
-      this.tick(elapsed);
-    }, TICK_MS);
+  /** Arms the at-rest check for a room this instance just left running. */
+  private scheduleRest(record: BilliardsRoomRecord): void {
+    const existing = this.restTimers.get(record.id);
+    if (existing) clearTimeout(existing);
+    this.restTimers.delete(record.id);
+    const restAt = restAtMs(record);
+    if (restAt === null || this.disposed) return;
+    const timer = setTimeout(
+      () => {
+        this.restTimers.delete(record.id);
+        void this.settle(record.id);
+      },
+      Math.max(0, restAt - this.now()) + REST_SLACK_MS,
+    );
     // Never keep the process alive just for a rolling ball.
-    this.timer.unref?.();
+    timer.unref?.();
+    this.restTimers.set(record.id, timer);
   }
 
-  private stopLoop(): void {
-    if (!this.timer) return;
-    clearInterval(this.timer);
-    this.timer = null;
+  /** Writes and announces the at-rest state, unless another instance already did. */
+  private async settle(id: string): Promise<void> {
+    try {
+      for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS && !this.disposed; attempt += 1) {
+        const stored = await this.deps.store.get(id);
+        if (stored?.timeline.phase !== 'running') return; // gone, paused or already settled
+        const next = materialize(stored, this.now());
+        if (next.timeline.phase === 'running') {
+          this.scheduleRest(next); // woke a little early
+          return;
+        }
+        next.version = stored.version + 1;
+        if (await this.deps.store.replace(next, stored.version)) {
+          this.deps.publish({ roomId: id, snapshot: toSnapshot(next) });
+          return;
+        }
+      }
+    } catch (error) {
+      this.deps.log.error('billiards room settle failed', { roomId: id, error: String(error) });
+    }
   }
 }

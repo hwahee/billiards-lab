@@ -2,6 +2,10 @@
  * Control panel: every simulation variable as a slider, plus transport
  * controls (strike / pause / step / reset). Pure presentation — all state
  * lives in the useBilliardsSim hook.
+ *
+ * A lab shows everything. A game's settings were fixed when it was opened,
+ * so it shows only what a player decides per shot: the aim scheme, the
+ * spin sliders, the prediction toggle and Strike.
  */
 import type { MessageKey } from '@shared/i18n';
 import type { BilliardsVariant } from '@shared/billiards/game-state';
@@ -9,7 +13,6 @@ import { DEFAULT_PARAMS, type PhysicsParams } from '@shared/billiards/physics';
 
 import { useI18n } from '../i18n/locale-context';
 import { TESTID } from '../testing/testids';
-import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
 import { Select } from '../ui/select';
@@ -132,23 +135,33 @@ export function BilliardsControls({
   const physicsSliders = hasPockets ? [...PHYSICS_SLIDERS, POCKET_SLIDER] : PHYSICS_SLIDERS;
   const cueBallId = PRESETS[sim.variant].cueBallId;
   const cueIsPotted = sim.snapshot.find((ball) => ball.id === cueBallId)?.potted ?? false;
-  const turnLocked = sim.matchActive && !sim.isMyTurn;
+  const isLab = sim.kind === 'lab';
+  const predictionToggle = (
+    <Checkbox
+      label={t('billiards.showPrediction')}
+      checked={showPrediction}
+      onChange={onShowPredictionChange}
+      testId={TESTID.billiards.showPrediction}
+    />
+  );
 
   return (
     <div className="billiards-panel">
-      <section className="billiards-group">
-        <h3>{t('billiards.group.table')}</h3>
-        <Select
-          label={t('billiards.preset.label')}
-          value={sim.variant}
-          options={PRESET_OPTIONS.map((option) => ({
-            value: option.value,
-            label: t(option.labelKey),
-          }))}
-          onChange={sim.setVariant}
-          testId={TESTID.billiards.control('preset')}
-        />
-      </section>
+      {isLab && (
+        <section className="billiards-group">
+          <h3>{t('billiards.group.table')}</h3>
+          <Select
+            label={t('billiards.preset.label')}
+            value={sim.variant}
+            options={PRESET_OPTIONS.map((option) => ({
+              value: option.value,
+              label: t(option.labelKey),
+            }))}
+            onChange={sim.setVariant}
+            testId={TESTID.billiards.control('preset')}
+          />
+        </section>
+      )}
 
       <section className="billiards-group">
         <h3>{t('billiards.group.shot')}</h3>
@@ -178,125 +191,94 @@ export function BilliardsControls({
           unit="m/s"
           onChange={(lateralSpeed) => setShot({ ...shot, lateralSpeed })}
         />
-        <SliderRow
-          name="topspin"
-          labelKey="billiards.topspin"
-          value={shot.topspin}
-          min={-250}
-          max={250}
-          step={5}
-          unit="rad/s"
-          onChange={(topspin) => setShot({ ...shot, topspin })}
-        />
-        <SliderRow
-          name="sidespin"
-          labelKey="billiards.sidespin"
-          value={shot.sidespin}
-          min={-250}
-          max={250}
-          step={5}
-          unit="rad/s"
-          onChange={(sidespin) => setShot({ ...shot, sidespin })}
-        />
-        <SliderRow
-          name="rollspin"
-          labelKey="billiards.rollspin"
-          value={shot.rollspin}
-          min={-250}
-          max={250}
-          step={5}
-          unit="rad/s"
-          onChange={(rollspin) => setShot({ ...shot, rollspin })}
-        />
-        {sim.matchActive && (
-          <Badge
-            tone={sim.mySeat === null ? 'neutral' : sim.isMyTurn ? 'success' : 'warning'}
-            testId={TESTID.billiards.turnIndicator}
-          >
-            {sim.mySeat === null
-              ? t('billiards.turn.watching')
-              : sim.isMyTurn
-                ? t('billiards.turn.mine')
-                : t('billiards.turn.opponent')}
-          </Badge>
-        )}
+        <p className="muted billiards-spin-hint" data-testid={TESTID.billiards.spinHint}>
+          {t('billiards.spin.inViewHint')}
+        </p>
+        {!isLab && predictionToggle}
         <div className="billiards-actions">
           <Button
             testId={TESTID.billiards.strike}
             onClick={sim.strikeCue}
-            disabled={phase !== 'idle' || cueIsPotted || turnLocked}
+            disabled={phase !== 'idle' || cueIsPotted || !sim.isMyTurn}
           >
             {t('billiards.strike')}
           </Button>
-          <Button
-            variant="secondary"
-            testId={TESTID.billiards.pause}
-            onClick={sim.togglePause}
-            disabled={phase === 'idle'}
-          >
-            {phase === 'paused' ? t('billiards.resume') : t('billiards.pause')}
-          </Button>
-          <Button
-            variant="secondary"
-            testId={TESTID.billiards.step}
-            onClick={sim.stepOnce}
-            disabled={phase !== 'paused'}
-          >
-            {t('billiards.step')}
-          </Button>
-          <Button variant="ghost" testId={TESTID.billiards.reset} onClick={sim.reset}>
-            {t('billiards.reset')}
-          </Button>
+          {isLab && (
+            <>
+              <Button
+                variant="secondary"
+                testId={TESTID.billiards.pause}
+                onClick={sim.togglePause}
+                disabled={phase === 'idle'}
+              >
+                {phase === 'paused' ? t('billiards.resume') : t('billiards.pause')}
+              </Button>
+              <Button
+                variant="secondary"
+                testId={TESTID.billiards.step}
+                onClick={sim.stepOnce}
+                disabled={phase !== 'paused'}
+              >
+                {t('billiards.step')}
+              </Button>
+              <Button variant="ghost" testId={TESTID.billiards.reset} onClick={sim.reset}>
+                {t('billiards.reset')}
+              </Button>
+            </>
+          )}
         </div>
         {phase === 'idle' && cueIsPotted && (
-          <p className="muted billiards-cue-potted-hint">{t('billiards.cuePottedHint')}</p>
+          <p className="muted billiards-cue-potted-hint">
+            {isLab && t('billiards.cuePottedHint')}
+            {!isLab && sim.isMyTurn && t('billiards.ballInHandHint')}
+            {!isLab && !sim.isMyTurn && t('billiards.ballInHandOpponentHint')}
+          </p>
         )}
       </section>
 
-      <section className="billiards-group">
-        <h3>{t('billiards.group.physics')}</h3>
-        {physicsSliders.map((spec) => (
-          <SliderRow
-            key={spec.key}
-            name={spec.key}
-            labelKey={spec.labelKey}
-            value={physics[spec.key]}
-            min={spec.min}
-            max={spec.max}
-            step={spec.step}
-            onChange={(value) => setPhysics({ ...physics, [spec.key]: value })}
-          />
-        ))}
-        <div className="billiards-actions">
-          <Button
-            variant="ghost"
-            testId={TESTID.billiards.resetPhysics}
-            onClick={() => setPhysics(DEFAULT_PARAMS)}
-          >
-            {t('billiards.resetPhysics')}
-          </Button>
-        </div>
-      </section>
+      {isLab && (
+        <>
+          <section className="billiards-group">
+            <h3>{t('billiards.group.physics')}</h3>
+            {physicsSliders.map((spec) => (
+              <SliderRow
+                key={spec.key}
+                name={spec.key}
+                labelKey={spec.labelKey}
+                value={physics[spec.key]}
+                min={spec.min}
+                max={spec.max}
+                step={spec.step}
+                onChange={(value) => setPhysics({ ...physics, [spec.key]: value })}
+              />
+            ))}
+            <div className="billiards-actions">
+              <Button
+                variant="ghost"
+                testId={TESTID.billiards.resetPhysics}
+                onClick={() => setPhysics(DEFAULT_PARAMS)}
+              >
+                {t('billiards.resetPhysics')}
+              </Button>
+            </div>
+          </section>
 
-      <section className="billiards-group">
-        <h3>{t('billiards.group.simulation')}</h3>
-        <SliderRow
-          name="sim-speed"
-          labelKey="billiards.simSpeed"
-          value={sim.simSpeed}
-          min={0.1}
-          max={3}
-          step={0.1}
-          unit="×"
-          onChange={sim.setSimSpeed}
-        />
-        <Checkbox
-          label={t('billiards.showPrediction')}
-          checked={showPrediction}
-          onChange={onShowPredictionChange}
-          testId={TESTID.billiards.showPrediction}
-        />
-      </section>
+          <section className="billiards-group">
+            <h3>{t('billiards.group.simulation')}</h3>
+            <SliderRow
+              name="sim-speed"
+              labelKey="billiards.simSpeed"
+              value={sim.simSpeed}
+              min={0.1}
+              max={3}
+              step={0.1}
+              unit="×"
+              onChange={sim.setSimSpeed}
+            />
+            {predictionToggle}
+          </section>
+        </>
+      )}
     </div>
   );
 }

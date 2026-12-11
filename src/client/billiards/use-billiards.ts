@@ -1,6 +1,8 @@
 /**
- * State container for the billiards page — a CLIENT of the
- * server-authoritative room (src/server/services/billiards).
+ * State container for one billiards room page — a CLIENT of the
+ * server-authoritative room (src/server/services/billiards). Every room is
+ * a lab (personal, all settings live) or a game (2 seats, settings fixed,
+ * turns); `kind` decides which commands this hook sends.
  *
  * Inputs still go to the server as BilliardsCommands, but the rolling balls
  * are no longer streamed back: the engine is deterministic, so this client
@@ -32,7 +34,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 
 import {
-  advanceGameState,
+  advanceUntilRest,
   GAME_PRESETS,
   placeBall as placeBallInState,
   settleBallIntoTray,
@@ -54,11 +56,13 @@ import type {
   BilliardsPlayer,
   BilliardsRoomSnapshot,
   PlayerSeat,
+  RoomKind,
   RoomPhase,
   WsSubscription,
 } from '@shared/billiards/room';
 
 import { billiardsApi } from '../api/endpoints';
+import { ApiRequestError } from '../api/http';
 import { DEFAULT_SHOT, toStrikeInput, type ShotSettings } from './config';
 
 /** Watchdog poll while a shot is in flight and the WebSocket is down. */
@@ -81,7 +85,8 @@ const TUNING_DEBOUNCE_MS = 250;
 /**
  * This tab's player identity. sessionStorage is per-tab, so two tabs of the
  * same browser are two distinct players — which is exactly how a 2-player
- * match is meant to be driven (and tested) locally.
+ * match is meant to be driven (and tested) locally. It names a seat; it is
+ * not proof of who someone is (CLAUDE.md).
  */
 function getPlayerId(): string {
   const KEY = 'billiards.playerId';
@@ -93,7 +98,17 @@ function getPlayerId(): string {
   return id;
 }
 
+/** Where the room page stands: waiting for the first snapshot, live, or refused. */
+export type RoomLoadState =
+  | { status: 'loading' }
+  | { status: 'ready' }
+  /** 401 sign-in needed, 403 not yours, 404 gone (or never existed), other = transient. */
+  | { status: 'error'; httpStatus: number | null };
+
 export interface BilliardsSim {
+  roomId: string;
+  kind: RoomKind;
+  load: RoomLoadState;
   variant: BilliardsVariant;
   setVariant: (variant: BilliardsVariant) => void;
   /** Server game generation — bumped on reset/variant so per-ball client animation state can be dropped. */
@@ -113,19 +128,36 @@ export interface BilliardsSim {
   reset: () => void;
   togglePause: () => void;
   stepOnce: () => void;
-  /** Freely repositions a resting ball (idle only) — applied locally at once, synced to the server throttled. */
+  /** Labs only: balls can be dragged around while the table is idle. */
+  canPlaceBalls: boolean;
+  /**
+   * Whether this tab may drag `ballId` right now: any ball in an idle lab;
+   * in a game only the cue ball, with ball in hand, on this tab's turn.
+   */
+  canPlaceBall: (ballId: string) => boolean;
+  /** Game rooms: the cue ball is in hand for the active seat (it was potted). */
+  ballInHand: boolean;
+  /**
+   * Repositions a resting ball (idle only; see canPlaceBall) — applied
+   * locally at once, synced to the server throttled. In a game this is the
+   * ball-in-hand `placeCueBall`.
+   */
   placeBall: (ballId: string, x: number, y: number) => void;
   /** Moves a just-captured ball to the pocketed-ball holding tray, at rest. */
   settleIntoTray: (ballId: string) => void;
-  // 2-player match state (turn enforcement is active only with both seats taken).
+  // Game rooms (empty / inert in a lab).
   players: BilliardsPlayer[];
-  /** This tab's seat, or null while spectating / seats not yet assigned. */
+  /** This tab's seat, or null while not seated. */
   mySeat: PlayerSeat | null;
   activeSeat: PlayerSeat;
-  /** Both seats taken — the server enforces turns. */
+  /** Both seats taken — the game is on. */
   matchActive: boolean;
-  /** False only while a match is active and it is the other player's turn. */
+  /** Whether this tab may strike now: always in a lab; in a game, my seat's turn of an active match. */
   isMyTurn: boolean;
+  /** Sit in a free seat (game rooms). */
+  join: (seat: PlayerSeat) => void;
+  /** Give up this tab's seat (game rooms). */
+  leave: () => void;
   // Render-loop interface (stable refs; no React re-renders involved).
   /** Latest local game state (drag checks, pot detection). */
   gameRef: RefObject<BilliardsGameState>;
@@ -143,12 +175,26 @@ function isBilliardsLiveMessage(value: unknown): value is BilliardsLiveMessage {
     value !== null &&
     'channel' in value &&
     value.channel === 'billiards' &&
+    'roomId' in value &&
+    typeof value.roomId === 'string' &&
     'snapshot' in value &&
     typeof value.snapshot === 'object'
   );
 }
 
-export function useBilliardsSim(): BilliardsSim {
+/** Answers that will not change by asking again: stop and show the room as unavailable. */
+function isFinalRefusal(error: unknown): error is ApiRequestError {
+  return error instanceof ApiRequestError && [401, 403, 404].includes(error.status);
+}
+
+export function useBilliardsSim({
+  roomId,
+  kind,
+}: {
+  roomId: string;
+  kind: RoomKind;
+}): BilliardsSim {
+  const [load, setLoad] = useState<RoomLoadState>({ status: 'loading' });
   const [variant, setVariantState] = useState<BilliardsVariant>('carom');
   const [gameGeneration, setGameGeneration] = useState(0);
   const [phase, setPhaseState] = useState<RoomPhase>('idle');
@@ -162,6 +208,7 @@ export function useBilliardsSim(): BilliardsSim {
   const [events, setEvents] = useState<SimEvent[]>([]);
   const [players, setPlayers] = useState<BilliardsPlayer[]>([]);
   const [activeSeat, setActiveSeat] = useState<PlayerSeat>(1);
+  const [ballInHand, setBallInHand] = useState(false);
   const [playerId] = useState(getPlayerId);
 
   // Placeholder until the first server snapshot arrives (same initial rack).
@@ -187,6 +234,8 @@ export function useBilliardsSim(): BilliardsSim {
   const lastLocalPlaceMsRef = useRef(-Infinity);
   const playersRef = useRef<BilliardsPlayer[]>([]);
   const activeSeatRef = useRef<PlayerSeat>(1);
+  const ballInHandRef = useRef(false);
+  const loadedRef = useRef(false);
 
   /** Unconditionally makes `snap` the local truth (with the rebase rule). */
   const adoptSnapshot = useCallback((snap: BilliardsRoomSnapshot) => {
@@ -194,8 +243,9 @@ export function useBilliardsSim(): BilliardsSim {
     const localSimTime = gameRef.current.simTime;
 
     pendingFinalRef.current = null;
+    loadedRef.current = true;
     generationRef.current = snap.generation;
-    gameRef.current = snap.game;
+    gameRef.current = snap.table.game;
     variantRef.current = snap.variant;
     phaseRef.current = snap.phase;
     replayParamsRef.current = snap.params;
@@ -204,16 +254,18 @@ export function useBilliardsSim(): BilliardsSim {
 
     // Rebase: a running snapshot behind our replay clock (params change,
     // tray settle, watchdog poll response) is fast-forwarded to the local
-    // clock — deterministic, so the rendered balls don't move.
-    if (!generationChanged && snap.phase === 'running' && localSimTime > snap.game.simTime) {
-      advanceGameState(
+    // clock — deterministic, so the rendered balls don't move. The shared
+    // rest rule keeps the fast-forward from running past the shot's end.
+    if (!generationChanged && snap.phase === 'running' && localSimTime > snap.table.game.simTime) {
+      advanceUntilRest(
         gameRef.current,
         GAME_PRESETS[snap.variant].table,
         snap.params,
-        Math.round((localSimTime - snap.game.simTime) / SIM_DT),
+        Math.round((localSimTime - snap.table.game.simTime) / SIM_DT),
       );
     }
 
+    setLoad({ status: 'ready' });
     setVariantState(snap.variant);
     setPhaseState(snap.phase);
     setGameGeneration(snap.generation);
@@ -225,27 +277,33 @@ export function useBilliardsSim(): BilliardsSim {
     setSnapshot(cloneBalls(gameRef.current.balls));
     setSimTime(gameRef.current.simTime);
     setEvents(gameRef.current.events);
-    playersRef.current = snap.players;
-    activeSeatRef.current = snap.activeSeat;
-    setPlayers(snap.players);
-    setActiveSeat(snap.activeSeat);
+    const nextPlayers = snap.match?.players ?? [];
+    const nextActiveSeat = snap.match?.activeSeat ?? 1;
+    playersRef.current = nextPlayers;
+    activeSeatRef.current = nextActiveSeat;
+    setPlayers(nextPlayers);
+    setActiveSeat(nextActiveSeat);
+    ballInHandRef.current = snap.match?.ballInHand ?? false;
+    setBallInHand(ballInHandRef.current);
   }, []);
 
   const applySnapshot = useCallback(
     (snap: BilliardsRoomSnapshot, options: { fromWatchdog?: boolean } = {}) => {
+      // A late answer for a room this page has since left.
+      if (snap.room.id !== roomId) return;
       const generationChanged = snap.generation !== generationRef.current;
       const localSimTime = gameRef.current.simTime;
+      const snapSimTime = snap.table.game.simTime;
 
       // The shot-ended snapshot is what we are waiting for while locally
-      // running — it must NEVER be dropped as stale (batch granularity can
-      // leave the local clock slightly past the server's rest time). Hold it
-      // only while the tail of the shot is still playing out ahead of us;
-      // adopt it at once when the local replay already rests, has passed the
-      // final's clock, or has fallen far behind (throttled background tab).
+      // running — it must NEVER be dropped as stale. Hold it only while the
+      // tail of the shot is still playing out ahead of us; adopt it at once
+      // when the local replay already rests, has passed the final's clock,
+      // or has fallen far behind (throttled background tab).
       if (!generationChanged && phaseRef.current === 'running' && snap.phase === 'idle') {
         const stillRolling = !isAtRest(gameRef.current.balls, replayParamsRef.current);
-        const finalIsAhead = snap.game.simTime > localSimTime;
-        if (stillRolling && finalIsAhead && snap.game.simTime - localSimTime <= REPLAY_MAX_LAG_S) {
+        const finalIsAhead = snapSimTime > localSimTime;
+        if (stillRolling && finalIsAhead && snapSimTime - localSimTime <= REPLAY_MAX_LAG_S) {
           pendingFinalRef.current = snap;
           return;
         }
@@ -255,7 +313,7 @@ export function useBilliardsSim(): BilliardsSim {
 
       // Out-of-order idle/paused frames (poll racing WS) are stale — drop
       // them. Running frames behind our clock are fine: adopt + fast-forward.
-      if (!generationChanged && snap.phase !== 'running' && snap.game.simTime < localSimTime) {
+      if (!generationChanged && snap.phase !== 'running' && snapSimTime < localSimTime) {
         return;
       }
 
@@ -269,28 +327,34 @@ export function useBilliardsSim(): BilliardsSim {
         !generationChanged &&
         snap.phase === 'running' &&
         phaseRef.current === 'running' &&
-        snap.game.simTime > localSimTime &&
-        snap.game.simTime - localSimTime < REPLAY_MAX_LAG_S
+        snapSimTime > localSimTime &&
+        snapSimTime - localSimTime < REPLAY_MAX_LAG_S
       ) {
         return;
       }
 
       adoptSnapshot(snap);
     },
-    [adoptSnapshot],
+    [adoptSnapshot, roomId],
   );
+
+  const reportFailure = useCallback((error: unknown, what: string) => {
+    if (isFinalRefusal(error)) {
+      setLoad({ status: 'error', httpStatus: error.status });
+      return;
+    }
+    // Keep the room usable: a lost command just leaves the last snapshot.
+    console.error(`billiards ${what} failed`, error);
+  }, []);
 
   const runCommand = useCallback(
     (command: BilliardsCommand) => {
       void billiardsApi
-        .command(command)
-        .then(applySnapshot)
-        .catch((error: unknown) => {
-          // Keep the lab usable: a lost command just leaves the last snapshot.
-          console.error('billiards command failed', error);
-        });
+        .command(roomId, command)
+        .then((snap) => applySnapshot(snap))
+        .catch((error: unknown) => reportFailure(error, command.type));
     },
-    [applySnapshot],
+    [applySnapshot, reportFailure, roomId],
   );
 
   // Initial snapshot on mount, plus a watchdog poll while a shot is in
@@ -301,10 +365,16 @@ export function useBilliardsSim(): BilliardsSim {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
       try {
-        const snap = await billiardsApi.snapshot();
+        const snap = await billiardsApi.snapshot(roomId);
         if (!cancelled) applySnapshot(snap, { fromWatchdog: true });
       } catch (error) {
+        if (cancelled) return;
+        if (isFinalRefusal(error)) {
+          setLoad({ status: 'error', httpStatus: error.status });
+          return;
+        }
         console.error('billiards snapshot failed', error);
+        if (!loadedRef.current) setLoad({ status: 'error', httpStatus: null });
       }
       if (!cancelled && phaseRef.current === 'running') {
         timer = setTimeout(
@@ -319,12 +389,12 @@ export function useBilliardsSim(): BilliardsSim {
       if (timer) clearTimeout(timer);
     };
     // `phase` re-arms the chain whenever a command flips the room's phase.
-  }, [applySnapshot, phase]);
+  }, [applySnapshot, phase, roomId]);
 
-  // Live feed: the server pushes room updates over /ws (fan-out crosses
-  // instances via pub/sub). For a shot that is exactly two frames — the
-  // strike echo that starts our local replay and the authoritative at-rest
-  // state. Reconnects with a fixed backoff while mounted.
+  // Live feed: the server pushes this room's updates over /ws (fan-out
+  // crosses instances via pub/sub). For a shot that is exactly two frames —
+  // the strike echo that starts our local replay and the authoritative
+  // at-rest state. Reconnects with a fixed backoff while mounted.
   useEffect(() => {
     let socket: WebSocket | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -335,7 +405,7 @@ export function useBilliardsSim(): BilliardsSim {
       socket = new WebSocket(`${protocol}://${window.location.host}/ws`);
       socket.onopen = () => {
         wsConnectedRef.current = true;
-        const subscribe: WsSubscription = { type: 'subscribe', channel: 'billiards' };
+        const subscribe: WsSubscription = { type: 'subscribe', channel: 'billiards', roomId };
         socket?.send(JSON.stringify(subscribe));
       };
       socket.onmessage = (event) => {
@@ -345,7 +415,7 @@ export function useBilliardsSim(): BilliardsSim {
         } catch {
           return;
         }
-        if (!isBilliardsLiveMessage(message)) return;
+        if (!isBilliardsLiveMessage(message) || message.roomId !== roomId) return;
         // Our own drag echoes arrive slightly stale; local state is ahead.
         if (performance.now() - lastLocalPlaceMsRef.current < PLACE_ECHO_SUPPRESS_MS) return;
         applySnapshot(message.snapshot);
@@ -363,24 +433,20 @@ export function useBilliardsSim(): BilliardsSim {
       if (retryTimer) clearTimeout(retryTimer);
       socket?.close();
     };
-  }, [applySnapshot]);
+  }, [applySnapshot, roomId]);
 
-  // Take a seat as soon as the page is up (idempotent server-side), and give
-  // it up when the tab goes away. `keepalive` lets the leave outlive the
-  // page; SPA navigation keeps the seat — the identity survives per tab.
+  // Give the seat up when the tab goes away. `keepalive` lets the leave
+  // outlive the page; SPA navigation within the app keeps the seat — the
+  // identity survives per tab, so coming back finds it still ours.
   useEffect(() => {
-    runCommand({ type: 'join', playerId });
+    if (kind !== 'game') return;
     const onPageHide = () => {
-      void fetch('/api/billiards', {
-        method: 'POST',
-        keepalive: true,
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ type: 'leave', playerId } satisfies BilliardsCommand),
-      }).catch(() => undefined);
+      if (!playersRef.current.some((p) => p.playerId === playerId)) return;
+      billiardsApi.commandOnPageHide(roomId, { type: 'leave', playerId });
     };
     window.addEventListener('pagehide', onPageHide);
     return () => window.removeEventListener('pagehide', onPageHide);
-  }, [playerId, runCommand]);
+  }, [kind, playerId, roomId]);
 
   // Refresh the readouts (speeds, sim clock) from the local replay at a low
   // frequency while a shot is in flight.
@@ -393,18 +459,35 @@ export function useBilliardsSim(): BilliardsSim {
     return () => clearInterval(timer);
   }, [phase]);
 
+  // Game rooms: both seats taken and it is our seat's turn (the server
+  // would 403 anyway). Reads refs, so it is safe inside callbacks.
+  const isMyTurnNow = useCallback(() => {
+    if (playersRef.current.length < 2) return false;
+    const me = playersRef.current.find((p) => p.playerId === playerId);
+    return me?.seat === activeSeatRef.current;
+  }, [playerId]);
+
   const strikeCue = useCallback(() => {
     if (phaseRef.current !== 'idle') return;
-    if (playersRef.current.length === 2) {
-      const me = playersRef.current.find((p) => p.playerId === playerId);
-      if (me?.seat !== activeSeatRef.current) return; // not our turn (server would 403 anyway)
-    }
+    if (kind === 'game' && !isMyTurnNow()) return;
     const cue = gameRef.current.balls.find(
       (b) => b.id === GAME_PRESETS[variantRef.current].cueBallId,
     );
-    if (!cue || cue.potted) return; // must be dragged back onto the table first
-    runCommand({ type: 'strike', shot: toStrikeInput(shot), playerId });
-  }, [shot, runCommand, playerId]);
+    if (!cue || cue.potted) return; // must be back on the table first
+    const strikeShot = toStrikeInput(shot);
+    runCommand(
+      kind === 'game'
+        ? { type: 'strike', shot: strikeShot, playerId }
+        : { type: 'strike', shot: strikeShot },
+    );
+  }, [isMyTurnNow, kind, shot, runCommand, playerId]);
+
+  const join = useCallback(
+    (seat: PlayerSeat) => runCommand({ type: 'join', playerId, seat }),
+    [runCommand, playerId],
+  );
+
+  const leave = useCallback(() => runCommand({ type: 'leave', playerId }), [runCommand, playerId]);
 
   const reset = useCallback(() => runCommand({ type: 'reset' }), [runCommand]);
 
@@ -452,28 +535,40 @@ export function useBilliardsSim(): BilliardsSim {
   // tracks the pointer, and sync the newest position to the server on a
   // trailing throttle. The server runs the same placement rules, so both
   // sides converge on the final drop position. Command responses are not
-  // applied here — they would rubber-band the ball mid-drag.
-  const placeBall = useCallback((ballId: string, x: number, y: number) => {
-    if (phaseRef.current !== 'idle') return;
-    const table = GAME_PRESETS[variantRef.current].table;
-    const changed = placeBallInState(gameRef.current, table, physicsRef.current, ballId, x, y);
-    if (!changed) return;
-    lastLocalPlaceMsRef.current = performance.now();
-    setSnapshot(cloneBalls(gameRef.current.balls));
-
-    pendingPlaceRef.current = { type: 'placeBall', ballId, x, y };
-    if (placeTimerRef.current) return;
-    placeTimerRef.current = setTimeout(() => {
-      placeTimerRef.current = null;
-      const pending = pendingPlaceRef.current;
-      pendingPlaceRef.current = null;
-      if (pending) {
-        billiardsApi.command(pending).catch((error: unknown) => {
-          console.error('billiards placeBall sync failed', error);
-        });
+  // applied here — they would rubber-band the ball mid-drag. A lab places
+  // any ball freely; a game only the cue ball, with ball in hand, on our turn.
+  const placeBall = useCallback(
+    (ballId: string, x: number, y: number) => {
+      if (phaseRef.current !== 'idle') return;
+      const preset = GAME_PRESETS[variantRef.current];
+      if (kind === 'game') {
+        const allowed = ballId === preset.cueBallId && ballInHandRef.current && isMyTurnNow();
+        if (!allowed) return;
       }
-    }, PLACE_SYNC_MS);
-  }, []);
+      const table = preset.table;
+      const changed = placeBallInState(gameRef.current, table, physicsRef.current, ballId, x, y);
+      if (!changed) return;
+      lastLocalPlaceMsRef.current = performance.now();
+      setSnapshot(cloneBalls(gameRef.current.balls));
+
+      pendingPlaceRef.current =
+        kind === 'game'
+          ? { type: 'placeCueBall', playerId, x, y }
+          : { type: 'placeBall', ballId, x, y };
+      if (placeTimerRef.current) return;
+      placeTimerRef.current = setTimeout(() => {
+        placeTimerRef.current = null;
+        const pending = pendingPlaceRef.current;
+        pendingPlaceRef.current = null;
+        if (pending) {
+          billiardsApi
+            .command(roomId, pending)
+            .catch((error: unknown) => reportFailure(error, 'placeBall sync'));
+        }
+      }, PLACE_SYNC_MS);
+    },
+    [isMyTurnNow, kind, playerId, reportFailure, roomId],
+  );
 
   const settleIntoTray = useCallback(
     (ballId: string) => {
@@ -506,7 +601,9 @@ export function useBilliardsSim(): BilliardsSim {
           if (steps > 0) {
             replayAccumulatorRef.current -= steps * SIM_DT;
             const table = GAME_PRESETS[variantRef.current].table;
-            const logged = advanceGameState(game, table, replayParamsRef.current, steps);
+            // The shared rest rule: stop on exactly the step the server's
+            // timeline ends the shot on.
+            const { logged } = advanceUntilRest(game, table, replayParamsRef.current, steps);
             if (logged.length > 0) setEvents([...game.events]);
           }
         }
@@ -525,7 +622,15 @@ export function useBilliardsSim(): BilliardsSim {
     };
   }, []);
 
+  const mySeat = players.find((p) => p.playerId === playerId)?.seat ?? null;
+  const matchActive = kind === 'game' && players.length === 2;
+  const isMyTurn = kind === 'lab' || (matchActive && mySeat === activeSeat);
+  const cueBallId = GAME_PRESETS[variant].cueBallId;
+
   return {
+    roomId,
+    kind,
+    load,
     variant,
     setVariant,
     gameGeneration,
@@ -543,14 +648,19 @@ export function useBilliardsSim(): BilliardsSim {
     reset,
     togglePause,
     stepOnce,
+    canPlaceBalls: kind === 'lab',
+    canPlaceBall: (ballId: string) =>
+      kind === 'lab' || (ballInHand && isMyTurn && ballId === cueBallId),
+    ballInHand,
     placeBall,
     settleIntoTray,
     players,
-    mySeat: players.find((p) => p.playerId === playerId)?.seat ?? null,
+    mySeat,
     activeSeat,
-    matchActive: players.length === 2,
-    isMyTurn:
-      players.length < 2 || players.find((p) => p.playerId === playerId)?.seat === activeSeat,
+    matchActive,
+    isMyTurn,
+    join,
+    leave,
     gameRef,
     renderBalls,
   };

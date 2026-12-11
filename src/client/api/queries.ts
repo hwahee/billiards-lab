@@ -6,11 +6,19 @@
  * (`todoKeys`, `authKeys`) so invalidation stays consistent.
  */
 import type { Page } from '@shared/api/pagination';
+import type { CreateRoomInput } from '@shared/billiards/room';
 import type { Todo, TodoStatus } from '@shared/domain/todo';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
-import { authApi, filesApi, sitemapApi, todosApi, type TodoListQueryInput } from './endpoints';
+import {
+  authApi,
+  billiardsApi,
+  filesApi,
+  sitemapApi,
+  todosApi,
+  type TodoListQueryInput,
+} from './endpoints';
 import { ApiRequestError } from './http';
 
 const todoKeys = {
@@ -22,6 +30,13 @@ const todoKeys = {
 const authKeys = {
   me: ['auth', 'me'] as const,
 };
+
+const billiardsKeys = {
+  lobby: ['billiards', 'lobby'] as const,
+};
+
+/** How often an open lobby re-reads the room list (games come and go). */
+const LOBBY_REFRESH_MS = 5_000;
 
 /**
  * The signed-in user: `User`, or `null` when signed out. The query errors
@@ -44,6 +59,24 @@ export function useCaller(): 'member' | 'guest' | 'anyone' | 'unknown' {
   if (me.isSuccess) return me.data ? 'member' : 'guest';
   if (me.error instanceof ApiRequestError && me.error.code === 'NOT_FOUND') return 'anyone';
   return 'unknown';
+}
+
+/** The billiards lobby — live games and the caller's labs — kept fresh while open. */
+export function useBilliardsLobby() {
+  return useQuery({
+    queryKey: billiardsKeys.lobby,
+    queryFn: () => billiardsApi.lobby(),
+    refetchInterval: LOBBY_REFRESH_MS,
+  });
+}
+
+/** Opens a billiards room; the lobby list is re-read afterwards. */
+export function useCreateBilliardsRoom() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateRoomInput) => billiardsApi.create(input),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: billiardsKeys.lobby }),
+  });
 }
 
 /** Paginated list; keeps the previous page rendered while the next one loads. */

@@ -39,12 +39,13 @@ export interface AimScheme {
 
 /**
  * The ball a scheme should be aiming, or null when no shot can be taken —
- * mid-shot, cue ball in the tray, or someone else's turn. Both mount points
+ * mid-shot, cue ball in the tray, or not this tab's turn (a game waiting
+ * for players counts as nobody's turn). Both mount points
  * gate on this, so no scheme has to know the rules.
  */
 export function activeAimCue(sim: BilliardsSim): BallState | null {
   if (sim.phase !== 'idle') return null;
-  if (sim.matchActive && !sim.isMyTurn) return null;
+  if (!sim.isMyTurn) return null; // a game's other seat, a spectator, or seats still open
   const cue = sim.snapshot.find((ball) => ball.id === PRESETS[sim.variant].cueBallId);
   return cue && !cue.potted ? cue : null;
 }

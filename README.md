@@ -6,9 +6,10 @@
 연산으로 계산됩니다. 엔진이 완전히 결정론적이므로 화면의 "예측 경로"는 근사가 아니라 실제
 시뮬레이션이 따라갈 궤적 그 자체입니다.
 
-게임 상태는 서버가 가집니다. 서버의 당구 방(room) 하나를 모든 접속자가 함께 보고, 두 사람이
-자리에 앉으면 번갈아 치는 2인 대전이 됩니다. 렌더링은 three.js / @react-three/fiber, 물리는
-렌더링 의존성이 없는 순수 TypeScript입니다.
+모든 당구는 서버의 **룸(room)** 위에서 돕니다. 룸은 두 종류입니다. **실험실**은 회원 한 사람의
+개인 룸으로 종목·계수·재생 속도를 언제든 바꿀 수 있고, **게임**은 만들 때 정한 설정으로 고정된
+2인 대전 룸입니다. 룸은 여러 개를 둘 수 있고, 모든 서버 인스턴스가 같은 룸을 공유합니다.
+렌더링은 three.js / @react-three/fiber, 물리는 렌더링 의존성이 없는 순수 TypeScript입니다.
 
 ![타격 전 예측 경로 오버레이 — 스핀 조합에 따라 휘어지는 궤적까지 그대로 미리 보여줍니다](docs/images/billiards-prediction.png)
 
@@ -29,7 +30,8 @@
   스텝 각속도로부터 `q ← Δq(ω·dt) ⊗ q`로 적분됩니다. 구르기, 쿠션 반사, 공끼리 충돌로
   각속도가 바뀌면 그대로 눈에 보이는 회전에 반영됩니다.
 - **타격 변수** — 초기 속도·방향·횡속도, 탑스핀/백스핀(밀어치기·끌어치기),
-  사이드스핀(회전 반사), 롤스핀(미끄러지는 동안 휘어지는 곡선 구질)을 슬라이더로 조절.
+  사이드스핀(회전 반사), 롤스핀(미끄러지는 동안 휘어지는 곡선 구질). 스핀은 화면 왼쪽 아래의
+  **당점 패드**(큐볼의 어디를 칠지)와 **커브 트랙**으로 화면 안에서 바로 정합니다.
 - **조준 방식 선택** — 방향과 세기를 정하는 방식을 고를 수 있습니다(브라우저마다 기억):
   공 주위 노브 돌리기, 큐 당기기, 떠 있는 다이얼 패널, 화면 구석 HUD(키보드 조작 가능).
   어느 방식이든 큐볼 위의 **Strike** 버튼으로 칩니다.
@@ -42,9 +44,15 @@
   테이블에는 네 코너와 두 가로변 중앙에 포켓 6개가 있어, 일정 속도 이하로 포켓 안에 들어온
   공은 그 자리에서 테이블 밖으로 순간이동(포켓인)해 더 이상 물리 연산에 관여하지 않습니다.
   들어간 공은 줄어드는 애니메이션 뒤 테이블 옆 트레이에 모입니다.
-- **2인 턴제** — 탭마다 플레이어가 하나이고, 먼저 들어온 두 탭이 1·2번 자리에 앉습니다
-  (나머지는 관전). 두 자리가 다 찼을 때만 차례를 강제해 자기 차례가 아니면 칠 수 없고,
-  공이 모두 멈추면 차례가 넘어갑니다. 한 명뿐이면 자유 연습 모드입니다.
+- **실험실과 게임 분리** — 로비(`/billiards`)에서 게임을 만들거나 열린 게임에 들어갑니다.
+  실험실은 회원만 만들 수 있고(장차 어드민 전용), 만든 사람만 보고 조작합니다. 위의 계수 튜닝,
+  재생 제어, 공 배치는 실험실에서만 됩니다.
+- **2인 턴제 게임** — 게스트도 게임을 만들 수 있습니다. 들어온 사람이 빈 자리(1·2번)를 골라
+  앉고, 나머지는 관전합니다. 두 자리가 다 차야 칠 수 있고, 자기 차례가 아니면 칠 수 없으며,
+  공이 모두 멈추면 차례가 넘어갑니다. 종목과 계수는 만들 때 고정되고 리셋도 없습니다.
+  큐볼이 포켓에 들어가면 다음 사람에게 **볼 인 핸드**가 생겨, 칠 때까지 큐볼을 테이블 위
+  원하는 곳에 놓을 수 있습니다.
+  링크를 공유해 상대를 부릅니다.
 
 ## 스크린샷
 
@@ -85,12 +93,14 @@ DB_DRIVER=memory AUTH_DRIVER=none bun run dev   # 외부 서비스 없이 바로
 당구는 DB도 로그인도 필요 없습니다. Todos 데모까지 Postgres로 쓰려면 `bun run db:setup` 후
 `bun run dev`를 실행하고, 로그인까지 쓰려면 회원 서버를 함께 띄웁니다.
 
-| 경로             | 화면                                              |
-| ---------------- | ------------------------------------------------- |
-| `/`              | `/billiards`로 이동                               |
-| `/billiards`     | 당구 실험실 (이 서비스의 본체)                    |
-| `/todos`         | 보일러플레이트의 Todos·채팅·업로드 데모 (DB 사용) |
-| `/design-system` | 보일러플레이트의 디자인 시스템 카탈로그           |
+| 경로                  | 화면                                              |
+| --------------------- | ------------------------------------------------- |
+| `/`                   | `/billiards`로 이동                               |
+| `/billiards`          | 당구 로비 — 게임 목록·만들기, 회원의 실험실 목록  |
+| `/billiards/game/:id` | 게임 룸 (누구나)                                  |
+| `/billiards/lab/:id`  | 실험실 룸 (만든 회원만)                           |
+| `/todos`              | 보일러플레이트의 Todos·채팅·업로드 데모 (DB 사용) |
+| `/design-system`      | 보일러플레이트의 디자인 시스템 카탈로그           |
 
 | 명령                                  | 설명                                                                    |
 | ------------------------------------- | ----------------------------------------------------------------------- |
@@ -101,49 +111,62 @@ DB_DRIVER=memory AUTH_DRIVER=none bun run dev   # 외부 서비스 없이 바로
 | `bun run scripts/billiards-bench.ts`  | 예측 경로 계산 비용 벤치마크 (조준 중에 도는 연산이라 체감 성능과 직결) |
 | `bun run scripts/billiards-golden.ts` | 골든 픽스처 재생성 — 아래 "결정론 회귀 검사" 참고. 테스트 통과용 금지   |
 
-## 구조: 서버가 가진 당구 방
+## 구조: 룸과 결정론 타임라인
 
-물리 스텝은 서버에서만 돕니다. 클라이언트는 명령을 보내고, 돌아온 상태(snapshot)를 그립니다.
+물리 스텝의 권위는 서버에 있습니다. 클라이언트는 명령을 보내고, 돌아온 상태(snapshot)를 그립니다.
 
-- `GET /api/billiards` — 현재 방 상태. `POST /api/billiards` — 명령 하나(`strike`, `join`,
-  `leave`, `reset`, `variant`, `params`, `simSpeed`, `togglePause`, `stepOnce`, `placeBall`,
-  `settleIntoTray`)를 받아 갱신된 상태를 돌려줍니다. 명령 형식과 값 범위는
+- 룸 = **룸 정보**(id, 종류, 실험실 소유자) + **설정**(종목, 계수, 재생 속도) + **테이블 상태** +
+  게임이면 **좌석·차례**. 테이블 상태는 룸에 매이지 않은 순수 값(`TableState`, 테이블 종류
+  꼬리표 + 공 목록)이라 같은 테이블 종류의 룸끼리 옮길 수 있습니다(옮기는 기능은 아직 없음).
+- `GET /api/billiards/rooms` — 로비(게임 목록, 내 실험실). `POST /api/billiards/rooms` — 룸 만들기.
+  `GET`/`POST /api/billiards/rooms/:id` — 룸 상태 / 명령 하나. 룸 종류마다 받는 명령이 다릅니다
+  (게임: `join`·`leave`·`strike`·`settleIntoTray`만). 형식과 값 범위는
   `src/shared/billiards/room.ts`가 경계에서 검증합니다.
-- 실시간 갱신은 `/ws`로 받습니다. 소켓이 `{type:'subscribe', channel:'billiards'}`를 보낸
-  경우에만 당구 상태가 옵니다(당구 화면이 아닌 페이지는 받지 않음).
+- 실시간 갱신은 `/ws`로 받습니다. 소켓이 `{type:'subscribe', channel:'billiards', roomId}`를 보낸
+  룸의 상태만 옵니다.
+- **서버는 공을 타이머로 굴리지 않습니다.** 룸에는 "기준 상태 + 기준 시각 + 재생 속도"만
+  저장하고, 어느 인스턴스든 필요할 때 지금 시점의 상태를 결정론적으로 계산해 냅니다. 명령은
+  버전 비교(낙관적 잠금)로 기록합니다. 그래서 룸을 "소유"하는 인스턴스가 없고, 인스턴스가
+  죽어도 진행 중인 샷이 끊기지 않습니다.
+- 룸 저장소는 `PUBSUB_DRIVER`를 따릅니다. `redis`면 모든 인스턴스가 한 Redis의 룸을 공유하고,
+  `memory`면 한 프로세스 안에만 있습니다. DB에는 저장하지 않으며, 접속자가 없는 룸은 30분 뒤
+  사라집니다.
 - 엔진이 결정론적이라 굴러가는 공을 스트리밍하지 않습니다. 한 번의 타격에 방송은 두 번 —
   타격 직후 상태와, 공이 모두 멈춘 뒤의 최종 상태(차례 전환 포함) — 이고, 그 사이 궤적은
   각 클라이언트가 똑같이 재생합니다.
-- 두 자리가 다 찬 상태에서 차례가 아닌 플레이어의 `strike`는 **403 FORBIDDEN**입니다.
-  플레이어 식별자는 탭이 만든 값(`sessionStorage`)이고 신원 증명이 아닙니다.
-- 방은 서버 프로세스 메모리에 하나뿐이고 DB에 저장하지 않습니다. 서버를 재시작하면 초기
-  랙으로 돌아갑니다. 여러 인스턴스로 띄울 때 `/ws` 팬아웃은 `PUBSUB_DRIVER=redis`로
-  인스턴스를 건너가지만, 방 상태 자체는 인스턴스마다 따로입니다.
+- 게임에서 차례가 아닌 플레이어의 `strike`는 **403 FORBIDDEN**입니다. 플레이어 식별자는 탭이
+  만든 값(`sessionStorage`)이고 신원 증명이 아닙니다. 실험실은 게스트 401, 다른 회원 403입니다.
 
 자세한 동기화 규칙(도착한 상태를 로컬 재생과 맞추는 방법 등)은
-**[docs/billiards.md](docs/billiards.md)** 의 "Server-authoritative architecture"와
-"2-player turns"에 있습니다.
+**[docs/billiards.md](docs/billiards.md)** 의 "Rooms", "Server-authoritative architecture",
+"Game rooms: seats and turns"에 있습니다.
 
 ## 코드 배치
 
-| 구성 요소                                          | 경로                                                                       |
-| -------------------------------------------------- | -------------------------------------------------------------------------- |
-| 물리 엔진 (순수 TS, 렌더링 의존성 없음, 포켓 포함) | `src/shared/billiards/physics.ts`                                          |
-| 엔진 테스트 (결정론, 스핀, 쿠션, 충돌, 포켓)       | `src/shared/billiards/physics.test.ts`                                     |
-| 비트 일치 검사 + 최적화 전 엔진 사본               | `src/shared/billiards/physics.determinism.test.ts`, `physics.reference.ts` |
-| 골든 픽스처                                        | `src/shared/billiards/__fixtures__/golden-steps.json`                      |
-| 직렬화 가능한 게임 상태 (배치·타격·진행·트레이)    | `src/shared/billiards/game-state.ts`                                       |
-| 방 통신 규약 (상태 타입, 명령 검증)                | `src/shared/billiards/room.ts`                                             |
-| 서버의 당구 방 (상태 소유, 틱 루프, 차례)          | `src/server/services/billiards/room-service.ts`                            |
-| 방 HTTP 라우트 (`GET`/`POST /api/billiards`)       | `src/server/routes/billiards.ts`                                           |
-| 방 통합 테스트 (HTTP 경유)                         | `src/server/http/billiards.integration.test.ts`                            |
-| 표시용 설정 (공 스펙·색, 기본 타격값)              | `src/client/billiards/config.ts`                                           |
-| 클라이언트 방 상태 (명령 전송, 로컬 궤적 재생)     | `src/client/billiards/use-billiards.ts`                                    |
-| 조준 방식 (등록부, 계약, 공용 모델)                | `src/client/billiards/aim/`                                                |
-| 3D 안의 UI 바탕 (빌보드 규칙, 패널, HUD, 드래그)   | `src/client/billiards/ui/`                                                 |
-| 3D 씬 (테이블, 포켓, 공, 예측 경로)                | `src/client/billiards/scene.tsx`                                           |
-| 컨트롤 패널 (프리셋 선택 포함)                     | `src/client/billiards/controls.tsx`                                        |
-| 페이지                                             | `src/client/pages/billiards-page.tsx`                                      |
+| 구성 요소                                              | 경로                                                                       |
+| ------------------------------------------------------ | -------------------------------------------------------------------------- |
+| 물리 엔진 (순수 TS, 렌더링 의존성 없음, 포켓 포함)     | `src/shared/billiards/physics.ts`                                          |
+| 엔진 테스트 (결정론, 스핀, 쿠션, 충돌, 포켓)           | `src/shared/billiards/physics.test.ts`                                     |
+| 비트 일치 검사 + 최적화 전 엔진 사본                   | `src/shared/billiards/physics.determinism.test.ts`, `physics.reference.ts` |
+| 골든 픽스처                                            | `src/shared/billiards/__fixtures__/golden-steps.json`                      |
+| 직렬화 가능한 게임 상태 (배치·타격·진행·트레이)        | `src/shared/billiards/game-state.ts`                                       |
+| 룸 통신 규약 (룸 종류, 스냅샷, 종류별 명령 검증, 로비) | `src/shared/billiards/room.ts`                                             |
+| 룸에 매이지 않은 테이블 상태 (테이블 종류 꼬리표)      | `src/shared/billiards/table-state.ts`                                      |
+| 룸 타임라인 (기준 상태에서 지금 상태 계산, 명령 적용)  | `src/server/services/billiards/room-timeline.ts`                           |
+| 공유 룸 저장소 (memory / redis, 버전 비교 쓰기)        | `src/server/services/billiards/room-store*.ts`                             |
+| 룸 서비스 (생성·조회·명령, 권한, 정지 방송)            | `src/server/services/billiards/room-service.ts`                            |
+| 룸 HTTP 라우트 (`/api/billiards/rooms`)                | `src/server/routes/billiards.ts`                                           |
+| 룸 통합 테스트 (HTTP, `/ws`, 인스턴스 두 개)           | `src/server/http/billiards*.integration.test.ts`                           |
+| 표시용 설정 (공 스펙·색, 기본 타격값)                  | `src/client/billiards/config.ts`                                           |
+| 클라이언트 룸 상태 (명령 전송, 로컬 궤적 재생)         | `src/client/billiards/use-billiards.ts`                                    |
+| 전체화면 (네이티브 / 페이지 안 대체)                   | `src/client/billiards/use-stage-fullscreen.ts`                             |
+| 게임 HUD (좌석·차례, 초대)                             | `src/client/billiards/game-status.tsx`, `share-room-button.tsx`            |
+| 화면 안 스핀 조작 (당점 패드, 커브 트랙)               | `src/client/billiards/spin/`                                               |
+| 조준 방식 (등록부, 계약, 공용 모델)                    | `src/client/billiards/aim/`                                                |
+| 3D 안의 UI 바탕 (빌보드 규칙, 패널, HUD, 드래그)       | `src/client/billiards/ui/`                                                 |
+| 3D 씬 (테이블, 포켓, 공, 예측 경로)                    | `src/client/billiards/scene.tsx`                                           |
+| 컨트롤 패널 (실험실 / 게임)                            | `src/client/billiards/controls.tsx`                                        |
+| 로비 / 룸 페이지                                       | `src/client/pages/billiards-lobby-page.tsx`, `billiards-page.tsx`          |
 
 ## 물리 모델 (요약)
 

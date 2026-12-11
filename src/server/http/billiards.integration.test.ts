@@ -1,169 +1,288 @@
 /**
- * /api/billiards integration tests: the real app booted on an ephemeral port
- * with the in-memory drivers, exercising the server-authoritative room over
- * HTTP exactly as the client does.
+ * /api/billiards/rooms integration tests: the real app booted on an
+ * ephemeral port (AUTH_DRIVER=oidc, in-memory drivers), driven over HTTP
+ * exactly as the client does — as signed-in members and as guests.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
-import type { BilliardsCommand, BilliardsRoomSnapshot } from '@shared/billiards/room';
+import type {
+  BilliardsLobby,
+  BilliardsRoomSnapshot,
+  CreateRoomInput,
+} from '@shared/billiards/room';
 
-import { buildApp, type SocketData } from '../app';
-import { loadServerConfig } from '../config';
-import { createContainer, type Container } from '../container';
-import { silentLogger } from '../lib/log';
-import type { AppState } from '../routes/health';
+import { createMemoryPubSub } from '../pubsub/memory';
+import { createMemoryRoomStore } from '../services/billiards/room-store-memory';
+import { api, startInstance, type TestInstance } from './billiards-test-kit';
 
-let container: Container;
-let server: Bun.Server<SocketData>;
-let baseUrl: string;
+let app: TestInstance;
+let alice: string;
+let bob: string;
 
-beforeAll(() => {
-  const config = loadServerConfig({
-    APP_ENV: 'local',
-    DB_DRIVER: 'memory',
-    PUBSUB_DRIVER: 'memory',
-  });
-  container = createContainer(config, { log: silentLogger });
-  const state: AppState = { shuttingDown: false };
-  const app = buildApp(container, state);
-  server = Bun.serve({ port: 0, ...app });
-  baseUrl = String(server.url).replace(/\/$/, '');
+beforeAll(async () => {
+  app = await startInstance();
+  alice = app.member('alice');
+  bob = app.member('bob');
 });
 
 afterAll(async () => {
-  await server.stop(true);
-  await container.dispose();
+  await app.stop();
 });
 
-async function getSnapshot(): Promise<{ status: number; body: BilliardsRoomSnapshot }> {
-  const response = await fetch(`${baseUrl}/api/billiards`);
-  return { status: response.status, body: (await response.json()) as BilliardsRoomSnapshot };
+const SHOT = { speed: 1.2, directionRad: 0.25, topspin: 0, sidespin: 0 };
+const GENTLE = { ...SHOT, speed: 0.05 };
+
+async function create(input: CreateRoomInput, cookie?: string) {
+  return api<BilliardsRoomSnapshot>(app, 'POST', '/api/billiards/rooms', { body: input, cookie });
 }
 
-async function sendCommand(
-  command: BilliardsCommand | Record<string, unknown>,
-): Promise<{ status: number; body: BilliardsRoomSnapshot }> {
-  const response = await fetch(`${baseUrl}/api/billiards`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(command),
-  });
-  return { status: response.status, body: (await response.json()) as BilliardsRoomSnapshot };
+async function command(id: string, body: unknown, cookie?: string) {
+  return api<BilliardsRoomSnapshot & { error?: { code: string } }>(
+    app,
+    'POST',
+    `/api/billiards/rooms/${id}`,
+    { body, cookie },
+  );
 }
 
-// The room is a process singleton: re-rack before every test for isolation.
-beforeEach(async () => {
-  await sendCommand({ type: 'variant', variant: 'carom' });
-});
+async function newGame(cookie?: string): Promise<string> {
+  const { status, body } = await create({ kind: 'game', variant: 'carom' }, cookie);
+  expect(status).toBe(201);
+  return body.room.id;
+}
 
-describe('GET /api/billiards', () => {
-  test('returns the authoritative snapshot', async () => {
-    const { status, body } = await getSnapshot();
-    expect(status).toBe(200);
-    expect(body.variant).toBe('carom');
-    expect(body.phase).toBe('idle');
-    expect(body.game.balls).toHaveLength(4);
-    expect(body.params.ballRadius).toBeGreaterThan(0);
-  });
-});
+/** A game with both seats taken: 'player-one' on seat 1, 'player-two' on seat 2. */
+async function seatedGame(): Promise<string> {
+  const id = await newGame();
+  await command(id, { type: 'join', playerId: 'player-one', seat: 1 });
+  await command(id, { type: 'join', playerId: 'player-two', seat: 2 });
+  return id;
+}
 
-describe('POST /api/billiards', () => {
-  test('rejects malformed commands with the validation envelope', async () => {
-    const bad = await fetch(`${baseUrl}/api/billiards`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ type: 'strike', shot: { speed: 999 } }),
+async function waitForIdle(id: string, cookie?: string): Promise<BilliardsRoomSnapshot> {
+  for (let i = 0; i < 100; i += 1) {
+    const { body } = await api<BilliardsRoomSnapshot>(app, 'GET', `/api/billiards/rooms/${id}`, {
+      cookie,
     });
-    expect(bad.status).toBe(400);
-    const body = (await bad.json()) as { error: { code: string } };
-    expect(body.error.code).toBe('VALIDATION_ERROR');
-  });
+    if (body.phase === 'idle') return body;
+    await Bun.sleep(50);
+  }
+  throw new Error('room never came to rest');
+}
 
-  test('rejects unknown command types', async () => {
-    const { status } = await sendCommand({ type: 'hack-the-table' });
-    expect(status).toBe(400);
-  });
-
-  test('strike starts the server-side simulation; the clock advances on its own', async () => {
-    const struck = await sendCommand({
-      type: 'strike',
-      shot: { speed: 2, directionRad: 0.2, topspin: 0, sidespin: 0 },
-    });
-    expect(struck.status).toBe(200);
-    expect(struck.body.phase).toBe('running');
-
-    await Bun.sleep(150);
-    const later = await getSnapshot();
-    expect(later.body.game.simTime).toBeGreaterThan(0.1);
-    const cue = later.body.game.balls.find((b) => b.id === 'white')!;
-    expect(cue.position.x).toBeGreaterThan(-0.75); // moved off its opening spot
-  });
-
-  test('reset stops the shot, re-racks and bumps the generation', async () => {
-    const before = await getSnapshot();
-    await sendCommand({
-      type: 'strike',
-      shot: { speed: 2, directionRad: 0, topspin: 0, sidespin: 0 },
-    });
-    await Bun.sleep(60);
-    const reset = await sendCommand({ type: 'reset' });
-    expect(reset.body.phase).toBe('idle');
-    expect(reset.body.game.simTime).toBe(0);
-    expect(reset.body.generation).toBe(before.body.generation + 1);
-    expect(reset.body.game.balls).toEqual(before.body.game.balls);
-  });
-
-  test('variant switch re-racks the pool preset', async () => {
-    const { body } = await sendCommand({ type: 'variant', variant: 'pool' });
+describe('creating rooms', () => {
+  test('anyone, guests included, can open a game with fixed settings', async () => {
+    const { status, body } = await create({ kind: 'game', variant: 'pool' });
+    expect(status).toBe(201);
+    expect(body.room.kind).toBe('game');
+    expect(body.room.id).toMatch(/^[0-9a-f]{10}$/);
     expect(body.variant).toBe('pool');
-    expect(body.game.balls).toHaveLength(16);
+    expect(body.table.table).toBe('pocket');
+    expect(body.table.game.balls).toHaveLength(16);
+    expect(body.simSpeed).toBe(1);
+    expect(body.match).toEqual({ players: [], activeSeat: 1, ballInHand: false });
   });
 
-  test('placeBall repositions a resting ball while idle', async () => {
-    const { body } = await sendCommand({ type: 'placeBall', ballId: 'redA', x: -0.2, y: 0.05 });
-    const red = body.game.balls.find((b) => b.id === 'redA')!;
-    expect(red.position).toEqual({ x: -0.2, y: 0.05 });
+  test('a lab needs a signed-in member', async () => {
+    const guest = await create({ kind: 'lab' });
+    expect(guest.status).toBe(401);
+    const member = await create({ kind: 'lab' }, alice);
+    expect(member.status).toBe(201);
+    expect(member.body.room.kind).toBe('lab');
+    expect(member.body.variant).toBe('carom');
+    expect(member.body.match).toBeNull();
+  });
+
+  test('a malformed request is a 400', async () => {
+    expect((await create({ kind: 'arena' } as unknown as CreateRoomInput)).status).toBe(400);
   });
 });
 
-describe('2-player turn enforcement over HTTP', () => {
-  const P1 = 'http-player-one-1111';
-  const P2 = 'http-player-two-2222';
-  const gentleShot = { speed: 0.05, directionRad: 0, topspin: 0, sidespin: 0 };
+describe('the lobby', () => {
+  test('lists games for everyone and labs only to their owner', async () => {
+    const gameId = await newGame();
+    const lab = (await create({ kind: 'lab' }, alice)).body.room.id;
 
-  test('the wrong player gets 403 FORBIDDEN; the active player strikes; the turn then flips', async () => {
-    await sendCommand({ type: 'join', playerId: P1 });
-    const joined = await sendCommand({ type: 'join', playerId: P2 });
-    expect(joined.body.players).toHaveLength(2);
-    expect(joined.body.activeSeat).toBe(1);
+    const asGuest = await api<BilliardsLobby>(app, 'GET', '/api/billiards/rooms');
+    expect(asGuest.status).toBe(200);
+    expect(asGuest.body.games.map((g) => g.id)).toContain(gameId);
+    expect(asGuest.body.labs).toEqual([]);
 
-    // Seat 2 (and anonymous callers) must be rejected without moving anything.
-    const rejected = await sendCommand({ type: 'strike', shot: gentleShot, playerId: P2 });
-    expect(rejected.status).toBe(403);
-    expect((rejected.body as unknown as { error: { code: string } }).error.code).toBe('FORBIDDEN');
-    const anonymous = await sendCommand({ type: 'strike', shot: gentleShot });
-    expect(anonymous.status).toBe(403);
-    expect((await getSnapshot()).body.phase).toBe('idle');
+    const asAlice = await api<BilliardsLobby>(app, 'GET', '/api/billiards/rooms', {
+      cookie: alice,
+    });
+    expect(asAlice.body.labs.map((l) => l.id)).toContain(lab);
+    const asBob = await api<BilliardsLobby>(app, 'GET', '/api/billiards/rooms', { cookie: bob });
+    expect(asBob.body.labs.map((l) => l.id)).not.toContain(lab);
+  });
 
-    // The active player's strike runs, and rest hands the turn to seat 2.
-    const struck = await sendCommand({ type: 'strike', shot: gentleShot, playerId: P1 });
-    expect(struck.status).toBe(200);
+  test('shows which seats are taken', async () => {
+    const id = await newGame();
+    await command(id, { type: 'join', playerId: 'player-two', seat: 2 });
+    const { body } = await api<BilliardsLobby>(app, 'GET', '/api/billiards/rooms');
+    expect(body.games.find((g) => g.id === id)?.takenSeats).toEqual([2]);
+  });
+});
+
+describe('a lab is its owner’s alone', () => {
+  test('the owner sees and drives it; another member gets 403, a guest 401', async () => {
+    const id = (await create({ kind: 'lab' }, alice)).body.room.id;
+    expect((await api(app, 'GET', `/api/billiards/rooms/${id}`, { cookie: alice })).status).toBe(
+      200,
+    );
+    expect((await api(app, 'GET', `/api/billiards/rooms/${id}`, { cookie: bob })).status).toBe(403);
+    expect((await api(app, 'GET', `/api/billiards/rooms/${id}`)).status).toBe(401);
+    expect((await command(id, { type: 'reset' }, bob)).status).toBe(403);
+    expect((await command(id, { type: 'reset' })).status).toBe(401);
+    expect((await command(id, { type: 'reset' }, alice)).body.generation).toBe(1);
+  });
+
+  test('settings change, the table follows the variant, pause and step work', async () => {
+    const id = (await create({ kind: 'lab' }, alice)).body.room.id;
+    const pool = await command(id, { type: 'variant', variant: 'pool' }, alice);
+    expect(pool.body.table.table).toBe('pocket');
+    const fast = await command(id, { type: 'simSpeed', simSpeed: 2.5 }, alice);
+    expect(fast.body.simSpeed).toBe(2.5);
+
+    const struck = await command(id, { type: 'strike', shot: SHOT }, alice);
     expect(struck.body.phase).toBe('running');
-    let snap = struck.body;
-    for (let i = 0; i < 40 && snap.phase !== 'idle'; i += 1) {
-      await Bun.sleep(100);
-      snap = (await getSnapshot()).body;
+    const paused = await command(id, { type: 'togglePause' }, alice);
+    expect(paused.body.phase).toBe('paused');
+    const stepped = await command(id, { type: 'stepOnce' }, alice);
+    expect(stepped.body.table.game.simTime).toBeCloseTo(paused.body.table.game.simTime + 1 / 60, 9);
+    expect((await command(id, { type: 'togglePause' }, alice)).body.phase).toBe('running');
+    expect((await waitForIdle(id, alice)).table.game.simTime).toBeGreaterThan(0);
+  });
+
+  test('game-only commands are not lab commands (400)', async () => {
+    const id = (await create({ kind: 'lab' }, alice)).body.room.id;
+    const join = await command(id, { type: 'join', playerId: 'player-one', seat: 1 }, alice);
+    expect(join.status).toBe(400);
+    expect(join.body.error?.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('a game', () => {
+  test('rejects every lab-only command (400), whoever sends it', async () => {
+    const id = await seatedGame();
+    for (const body of [
+      { type: 'reset' },
+      { type: 'variant', variant: 'pool' },
+      { type: 'simSpeed', simSpeed: 2 },
+      { type: 'togglePause' },
+      { type: 'stepOnce' },
+      { type: 'placeBall', ballId: 'white', x: 0, y: 0 },
+      { type: 'strike', shot: SHOT }, // no playerId
+    ]) {
+      expect((await command(id, body, alice)).status).toBe(400);
     }
-    expect(snap.phase).toBe('idle');
-    expect(snap.activeSeat).toBe(2);
+  });
 
-    const p1Again = await sendCommand({ type: 'strike', shot: gentleShot, playerId: P1 });
-    expect(p1Again.status).toBe(403);
-    const p2Now = await sendCommand({ type: 'strike', shot: gentleShot, playerId: P2 });
-    expect(p2Now.status).toBe(200);
+  test('nobody strikes until both seats are taken', async () => {
+    const id = await newGame();
+    await command(id, { type: 'join', playerId: 'player-one', seat: 1 });
+    const early = await command(id, { type: 'strike', playerId: 'player-one', shot: SHOT });
+    expect(early.status).toBe(403);
+    expect(early.body.error?.code).toBe('FORBIDDEN');
+  });
 
-    // Cleanup: free both seats so earlier-style anonymous tests stay valid.
-    await sendCommand({ type: 'leave', playerId: P1 });
-    await sendCommand({ type: 'leave', playerId: P2 });
+  test('players take turns; the turn passes when the shot rests', async () => {
+    const id = await seatedGame();
+    const outOfTurn = await command(id, { type: 'strike', playerId: 'player-two', shot: GENTLE });
+    expect(outOfTurn.status).toBe(403);
+    const stranger = await command(id, { type: 'strike', playerId: 'stranger-x', shot: GENTLE });
+    expect(stranger.status).toBe(403);
+
+    const first = await command(id, { type: 'strike', playerId: 'player-one', shot: GENTLE });
+    expect(first.status).toBe(200);
+    expect(first.body.phase).toBe('running');
+    expect((await waitForIdle(id)).match!.activeSeat).toBe(2);
+
+    expect(
+      (await command(id, { type: 'strike', playerId: 'player-one', shot: GENTLE })).status,
+    ).toBe(403);
+    expect(
+      (await command(id, { type: 'strike', playerId: 'player-two', shot: GENTLE })).status,
+    ).toBe(200);
+  });
+
+  test('a taken seat stays taken; leaving frees it', async () => {
+    const id = await seatedGame();
+    const grab = await command(id, { type: 'join', playerId: 'player-xxx', seat: 1 });
+    expect(grab.body.match!.players.map((p) => p.playerId)).toEqual(['player-one', 'player-two']);
+    const left = await command(id, { type: 'leave', playerId: 'player-one' });
+    expect(left.body.match!.players.map((p) => p.seat)).toEqual([2]);
+    const taken = await command(id, { type: 'join', playerId: 'player-xxx', seat: 1 });
+    expect(taken.body.match!.players.map((p) => p.playerId)).toEqual(['player-xxx', 'player-two']);
+  });
+});
+
+describe('unknown rooms', () => {
+  test('a missing or malformed id is a 404', async () => {
+    expect((await api(app, 'GET', '/api/billiards/rooms/0000000000')).status).toBe(404);
+    expect((await api(app, 'GET', '/api/billiards/rooms/not-a-room')).status).toBe(404);
+    expect((await command('0000000000', { type: 'reset' })).status).toBe(404);
+  });
+});
+
+describe('without sign-in (AUTH_DRIVER=none)', () => {
+  test('anyone opens and drives a lab, and the lobby lists it', async () => {
+    const open = await startInstance({ auth: 'none' });
+    try {
+      const created = await api<BilliardsRoomSnapshot>(open, 'POST', '/api/billiards/rooms', {
+        body: { kind: 'lab', variant: 'pool' },
+      });
+      expect(created.status).toBe(201);
+      const id = created.body.room.id;
+      const reset = await api<BilliardsRoomSnapshot>(open, 'POST', `/api/billiards/rooms/${id}`, {
+        body: { type: 'reset' },
+      });
+      expect(reset.body.generation).toBe(1);
+      const lobby = await api<BilliardsLobby>(open, 'GET', '/api/billiards/rooms');
+      expect(lobby.body.labs.map((l) => l.id)).toEqual([id]);
+    } finally {
+      await open.stop();
+    }
+  });
+});
+
+describe('two instances, one shared store', () => {
+  test('a room opened and struck on one instance is seen, and played, on the other', async () => {
+    const roomStore = createMemoryRoomStore();
+    const pubsub = createMemoryPubSub();
+    const a = await startInstance({ roomStore, pubsub });
+    const b = await startInstance({ roomStore, pubsub });
+    try {
+      const id = (
+        await api<BilliardsRoomSnapshot>(a, 'POST', '/api/billiards/rooms', {
+          body: { kind: 'game', variant: 'carom' },
+        })
+      ).body.room.id;
+      const send = (instance: TestInstance, body: unknown) =>
+        api<BilliardsRoomSnapshot>(instance, 'POST', `/api/billiards/rooms/${id}`, { body });
+
+      await send(a, { type: 'join', playerId: 'player-one', seat: 1 });
+      await send(b, { type: 'join', playerId: 'player-two', seat: 2 });
+      const struck = await send(a, { type: 'strike', playerId: 'player-one', shot: GENTLE });
+      expect(struck.body.phase).toBe('running');
+
+      const seenOnB = await api<BilliardsRoomSnapshot>(b, 'GET', `/api/billiards/rooms/${id}`);
+      expect(seenOnB.body.match!.players).toHaveLength(2);
+      expect(seenOnB.body.table.game.simTime).toBeGreaterThanOrEqual(0);
+
+      let rested: BilliardsRoomSnapshot | undefined;
+      for (let i = 0; i < 100 && rested?.phase !== 'idle'; i += 1) {
+        await Bun.sleep(50);
+        rested = (await api<BilliardsRoomSnapshot>(b, 'GET', `/api/billiards/rooms/${id}`)).body;
+      }
+      expect(rested?.match?.activeSeat).toBe(2);
+      // Player two, connected to B, plays the next shot in the same room.
+      expect((await send(b, { type: 'strike', playerId: 'player-two', shot: GENTLE })).status).toBe(
+        200,
+      );
+    } finally {
+      await a.stop();
+      await b.stop();
+    }
   });
 });
