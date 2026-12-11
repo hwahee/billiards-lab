@@ -191,36 +191,9 @@ export function BilliardsControls({
           unit="m/s"
           onChange={(lateralSpeed) => setShot({ ...shot, lateralSpeed })}
         />
-        <SliderRow
-          name="topspin"
-          labelKey="billiards.topspin"
-          value={shot.topspin}
-          min={-250}
-          max={250}
-          step={5}
-          unit="rad/s"
-          onChange={(topspin) => setShot({ ...shot, topspin })}
-        />
-        <SliderRow
-          name="sidespin"
-          labelKey="billiards.sidespin"
-          value={shot.sidespin}
-          min={-250}
-          max={250}
-          step={5}
-          unit="rad/s"
-          onChange={(sidespin) => setShot({ ...shot, sidespin })}
-        />
-        <SliderRow
-          name="rollspin"
-          labelKey="billiards.rollspin"
-          value={shot.rollspin}
-          min={-250}
-          max={250}
-          step={5}
-          unit="rad/s"
-          onChange={(rollspin) => setShot({ ...shot, rollspin })}
-        />
+        <p className="muted billiards-spin-hint" data-testid={TESTID.billiards.spinHint}>
+          {t('billiards.spin.inViewHint')}
+        </p>
         {!isLab && predictionToggle}
         <div className="billiards-actions">
           <Button

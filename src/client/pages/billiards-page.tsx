@@ -17,9 +17,10 @@
  *
  *   top-left      back to the lobby, the room's title, the cue-potted hint
  *   top-right     invite, native fullscreen (where the browser has it),
- *                 shot settings (a bottom sheet: aim scheme, spin, prediction)
+ *                 shot settings (a bottom sheet: aim scheme, prediction)
  *   bottom-right  the turn — the button that opens the seats sheet
- *   bottom-left   kept for the aim HUD (screen-hud scheme)
+ *   bottom-left   spin (hit-point pad + curve) while a shot can be taken,
+ *                 under the aim HUD when the screen-hud scheme is chosen
  *
  * Sheets from ui/overlay sit above the view, so they count as in it. Only a
  * room that cannot be shown (401/403/404) falls back to a plain page.
@@ -41,6 +42,7 @@ import { BilliardsControls } from '../billiards/controls';
 import { SeatPicker, TurnButton } from '../billiards/game-status';
 import { BilliardsScene } from '../billiards/scene';
 import { ShareRoomButton } from '../billiards/share-room-button';
+import { SpinHud } from '../billiards/spin/spin-hud';
 import { HudLayer, HudPanel } from '../billiards/ui';
 import { useBilliardsSim, type RoomLoadState } from '../billiards/use-billiards';
 import { usePredictedPaths } from '../billiards/use-predicted-paths';
@@ -320,6 +322,7 @@ function BilliardsRoom({ kind, roomId }: { kind: RoomKind; roomId: string }) {
             ballRadius={DEFAULT_PARAMS.ballRadius}
           />
         )}
+        {aimCue && <SpinHud shot={sim.shot} onShotChange={sim.setShot} />}
         {isGame && (
           <HudPanel anchor="top-left" className="hud-room-bar">
             <Button

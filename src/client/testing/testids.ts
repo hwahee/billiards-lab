@@ -72,6 +72,13 @@ export const TESTID = {
     aimHud: 'billiards.aim-hud',
     aimHudDial: 'billiards.aim-hud.dial',
     aimHudPower: 'billiards.aim-hud.power',
+    /** The in-view spin controls (hit-point pad + curve), bottom-left of the view. */
+    spinHud: 'billiards.spin-hud',
+    spinPad: 'billiards.spin-hud.pad',
+    spinCurve: 'billiards.spin-hud.curve',
+    spinReset: 'billiards.spin-hud.reset',
+    /** Where the spin sliders used to be: points to the in-view spin panel. */
+    spinHint: 'billiards.spin-hint',
     hudHint: 'billiards.hud.hint',
     seat: (seat: number) => `billiards.seat.${seat}`,
     leaveSeat: 'billiards.seat.leave',
