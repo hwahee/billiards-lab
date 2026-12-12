@@ -5,7 +5,7 @@
  *   │   spin   │  │wheel │  aim pad: the wheel turns the direction,
  *   │   pad    │  │ (2.5)│  the hub sets the power
  *   │          │  ╰──────╯
- *   │          │ [Strike 2.5]
+ *   │          │  [Strike]
  *   └──────────┘
  *
  * The spin pad is the largest control because a point inside it is picked.
@@ -100,9 +100,6 @@ export function ShotDeck({ sim, onPickSeat }: { sim: BilliardsSim; onPickSeat: (
             data-testid={TESTID.billiards.strike}
           >
             {t(strike.key)}
-            {strike.action === 'strike' && (
-              <small className="shot-deck__strike-speed">{shot.speed.toFixed(1)} m/s</small>
-            )}
           </button>
         </div>
       </div>

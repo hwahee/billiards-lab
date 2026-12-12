@@ -285,7 +285,7 @@ Everything a shot needs is on one card under the view, the **shot deck**
 │   spin   │  │wheel │  aim pad: the outer wheel turns the
 │   pad    │  │ (2.5)│  direction, the hub sets the power
 │          │  ╰──────╯
-│          │ [Strike 2.5]
+│          │  [Strike]
 └──────────┘
 ```
 
@@ -308,8 +308,8 @@ Everything a shot needs is on one card under the view, the **shot deck**
   never changes power and vice versa. Near the centre (inside 30 % of the
   radius) a finger's bearing swings wildly, so it does not turn the wheel.
   There is no angle readout.
-- **Strike** is a small, flat button under the aim pad; it also shows the
-  speed, and its bottom edge shows the power colour. When this tab cannot strike it says why — their turn, pick a seat
+- **Strike** is a small, flat button under the aim pad that says only
+  "Strike"; its bottom edge shows the power colour. When this tab cannot strike it says why — their turn, pick a seat
   (it then opens the seats sheet), rolling, place the cue ball — and the
   other controls dim.
 
