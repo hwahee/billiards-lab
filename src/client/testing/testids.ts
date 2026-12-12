@@ -68,10 +68,9 @@ export const TESTID = {
     ballState: (id: string) => `billiards.state.${id}`,
     eventLog: 'billiards.event-log',
     turnIndicator: 'billiards.turn-indicator',
-    /** The shot deck under the view: spin pad, direction dial, power rail, strike. */
+    /** The shot deck under the view: spin pad, aim pad (direction + power), strike. */
     deck: 'billiards.deck',
-    deckDial: 'billiards.deck.dial',
-    deckPower: 'billiards.deck.power',
+    deckAim: 'billiards.deck.aim',
     deckFine: 'billiards.deck.fine',
     spinPad: 'billiards.deck.spin-pad',
     spinReset: 'billiards.deck.spin-reset',

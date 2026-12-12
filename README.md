@@ -31,8 +31,8 @@
   각속도가 바뀌면 그대로 눈에 보이는 회전에 반영됩니다.
 - **샷 덱** — 화면 아래 카드 하나에서 샷을 정하고 칩니다. 왼쪽의 큰 정사각형 **스핀 패드**
   (위 탑스핀, 아래 백스핀, 좌우 사이드스핀 — 사이드스핀은 미끄러지는 동안 공을 휘게도
-  함), 방향만 정하는 작은 **방향 다이얼**, 덱 높이만큼 긴 세로 **힘 레일**, 작은 **치기**
-  버튼. 누르고 바로 끌면 값이 손가락을 따라가고, 누른 채 잠깐 기다렸다 끌면 조금씩(1/4)
+  함), 원 하나로 방향과 세기를 정하는 **조준 원**(바깥 휠을 돌리면 방향, 가운데를 위아래로 끌면 세기),
+  그 아래 작은 **치기** 버튼. 누르고 바로 끌면 값이 손가락을 따라가고, 누른 채 잠깐 기다렸다 끌면 조금씩(1/4)
   움직이는 **미세 조정**이 됩니다. 휴대폰을 가로로 들면 덱이 화면 양옆으로 나뉩니다.
 - **물리 계수 실시간 튜닝** — 마찰(미끄럼/구름/스핀 감쇠), 쿠션·공 반발/마찰 계수를
   조절하면 예측 경로가 즉시 다시 계산됩니다.
@@ -160,9 +160,9 @@ DB_DRIVER=memory AUTH_DRIVER=none bun run dev   # 외부 서비스 없이 바로
 | 클라이언트 룸 상태 (명령 전송, 로컬 궤적 재생)         | `src/client/billiards/use-billiards.ts`                                    |
 | 전체화면 (네이티브 / 페이지 안 대체)                   | `src/client/billiards/use-stage-fullscreen.ts`                             |
 | 게임 HUD (좌석·차례, 초대)                             | `src/client/billiards/game-status.tsx`, `share-room-button.tsx`            |
-| 샷 덱 (스핀 패드, 다이얼, 힘 레일, 치기)               | `src/client/billiards/shot-deck.tsx`                                       |
+| 샷 덱 (스핀 패드, 조준 원, 치기)                       | `src/client/billiards/shot-deck.tsx`                                       |
 | 스핀 패드와 모델 (정사각형, 휨)                        | `src/client/billiards/spin/`                                               |
-| 방향 다이얼, 힘 레일, 조준선, 조준 모델                | `src/client/billiards/aim/`                                                |
+| 조준 원(휠 + 가운데), 조준선, 조준 모델                | `src/client/billiards/aim/`                                                |
 | UI 바탕 (HUD 층, 씬 드래그, 미세 조정 드래그)          | `src/client/billiards/ui/`                                                 |
 | 3D 씬 (테이블, 포켓, 공, 조준선, 예측 경로)            | `src/client/billiards/scene.tsx`                                           |
 | 실험실 패널 (테이블, 시뮬레이션, 물리)                 | `src/client/billiards/controls.tsx`                                        |

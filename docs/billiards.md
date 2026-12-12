@@ -32,9 +32,9 @@ played back in 3D. Because the engine is a fixed-timestep pure function, the
 | Client room state (commands, local shot replay)                 | `src/client/billiards/use-billiards.ts`                                    |
 | Fullscreen (native, immersive fallback)                         | `src/client/billiards/use-stage-fullscreen.ts`                             |
 | Game HUD (seats/turn, invite)                                   | `src/client/billiards/game-status.tsx`, `share-room-button.tsx`            |
-| Shot deck (spin pad, dial, power rail, Strike)                  | `src/client/billiards/shot-deck.tsx`                                       |
+| Shot deck (spin pad, aim pad, Strike)                           | `src/client/billiards/shot-deck.tsx`                                       |
 | Spin pad and its model (square pad, swerve)                     | `src/client/billiards/spin/`                                               |
-| Direction dial, power rail, sightline, aim model                | `src/client/billiards/aim/`                                                |
+| Aim pad (wheel + hub), sightline, aim model                     | `src/client/billiards/aim/`                                                |
 | UI substrate (HUD layer, scene drag, fine-adjust drag)          | `src/client/billiards/ui/`                                                 |
 | 3D scene (table, pockets, balls, sightline, prediction lines)   | `src/client/billiards/scene.tsx`                                           |
 | Lab panel (table, simulation, physics)                          | `src/client/billiards/controls.tsx`                                        |
@@ -281,11 +281,11 @@ Everything a shot needs is on one card under the view, the **shot deck**
 (`shot-deck.tsx`):
 
 ```
-┌──────────┐ ╭────╮  ┃
-│   spin   │ │dial│  ┃ power
-│   pad    │ ╰────╯  ┃ rail
-│          │ power   ┃
-│          │ [Strike]┃
+┌──────────┐  ╭──────╮
+│   spin   │  │wheel │  aim pad: the outer wheel turns the
+│   pad    │  │ (2.5)│  direction, the hub sets the power
+│          │  ╰──────╯
+│          │ [Strike 2.5]
 └──────────┘
 ```
 
@@ -296,12 +296,20 @@ Everything a shot needs is on one card under the view, the **shot deck**
   it — that would cost the pad room — but floats above the finger while the
   pad is held; a badge on its corner (or a double tap) returns it to the
   centre.
-- The **direction dial** (`aim/direction-dial.tsx`) only says which way the
-  ball goes, so it is smaller and has no angle readout.
-- The **power rail** (`aim/power-rail.tsx`) runs the deck's full height, so
-  power has fine resolution under the thumb.
-- **Strike** is a small, flat button whose bottom edge shows the power
-  colour. When this tab cannot strike it says why — their turn, pick a seat
+- The **aim pad** (`aim/aim-pad.tsx`) sets direction and power in one
+  circle with two parts. The outer **wheel** turns the direction: grab it
+  anywhere and turn, and the direction turns by as much — it never jumps to
+  the finger, and one drag can go round more than once; a tap on the wheel
+  points the shot that way. The **hub** inside sets the power: drag up for
+  harder, down for softer, the circle's height covering the whole range; it
+  shows the speed and fills from the bottom, and a bubble above repeats the
+  speed while the finger covers it. Where the press lands (wheel from 62 %
+  of the radius out) decides what it drives for the whole press, so turning
+  never changes power and vice versa. Near the centre (inside 30 % of the
+  radius) a finger's bearing swings wildly, so it does not turn the wheel.
+  There is no angle readout.
+- **Strike** is a small, flat button under the aim pad; it also shows the
+  speed, and its bottom edge shows the power colour. When this tab cannot strike it says why — their turn, pick a seat
   (it then opens the seats sheet), rolling, place the cue ball — and the
   other controls dim.
 
@@ -318,10 +326,11 @@ prediction toggle, invite and fullscreen top-right.
 Every deck control uses one gesture (`ui/fine-drag.ts`):
 
 - press and **move straight away** (more than 6 px within 400 ms): the value
-  follows the finger; a tap without moving sets the value under the finger;
+  follows the finger (the aim pad's wheel and hub move by the drag); a tap
+  without moving sets the value under the finger;
 - press and **hold still** for 400 ms, then move: **fine adjustment** — the
   value starts from where it was and moves by a quarter of the drag (a fifth
-  of the turn for the dial). A yellow ring and a "fine adjust" chip show,
+  of the turn for the aim pad's wheel). A yellow ring and a "fine adjust" chip show,
   and the device vibrates briefly where it can.
 
 A long press must never select text or open the callout menu, so the stage
@@ -410,7 +419,7 @@ regenerate the fixture deliberately (`bun run scripts/billiards-golden.ts`)
 
 - **Shot**: everything is on the shot deck under the view (see above) —
   spin on the square pad (side spin also swerves the ball), direction on the
-  dial, power on the rail, then Strike. The same deck serves labs and games.
+  aim pad's wheel, power on its hub, then Strike. The same deck serves labs and games.
 - **Physics coefficients**: μs, μr, μsp, cushion restitution & friction,
   ball restitution & friction — all adjustable live; the prediction reruns
   on every change. Pool adds a pocket capture speed slider.

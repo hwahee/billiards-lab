@@ -1,6 +1,6 @@
 /**
  * Press-and-drag with a built-in fine adjustment, for the shot deck's
- * controls (spin pad, direction dial, power rail).
+ * controls (spin pad, aim pad).
  *
  *   - Press and move straight away: the value follows the finger
  *     (ABSOLUTE). Releasing without moving — a tap — sets the value under
@@ -64,8 +64,12 @@ export interface FineDragOptions<S> {
   enabled: boolean;
   /** The current value; read when fine mode begins. */
   read: () => S;
-  /** Set the value under the pointer (absolute mode, and a tap). */
+  /** A press has begun at `at` (before any move). */
+  begin?: (at: DragPoint, rect: DOMRect) => void;
+  /** Set the value under the pointer (absolute mode, and a tap unless `tap` is given). */
   absolute: (at: DragPoint, rect: DOMRect) => void;
+  /** A press released without moving; defaults to `absolute`. */
+  tap?: (at: DragPoint, rect: DOMRect) => void;
   /** Set the value for a fine-mode move. */
   fine: (move: FineMove<S>) => void;
   /** Told whenever fine mode starts or ends (for a shared "fine" indicator). */
@@ -169,6 +173,7 @@ export function useFineDrag<S>(options: FineDragOptions<S>): {
         };
         gestureRef.current = gesture;
         setMode('waiting');
+        optionsRef.current.begin?.(at, element.getBoundingClientRect());
       },
       onPointerMove: (event) => {
         const gesture = gestureRef.current;
@@ -193,9 +198,10 @@ export function useFineDrag<S>(options: FineDragOptions<S>): {
       onPointerUp: (event) => {
         const gesture = gestureRef.current;
         if (gesture?.pointerId !== event.pointerId) return;
-        // A tap: the value under the finger.
+        // A tap: the value under the finger, unless the control says otherwise.
         if (gesture.mode === 'waiting') {
-          optionsRef.current.absolute(point(event), gesture.element.getBoundingClientRect());
+          const { tap, absolute } = optionsRef.current;
+          (tap ?? absolute)(point(event), gesture.element.getBoundingClientRect());
         }
         end(gesture);
       },

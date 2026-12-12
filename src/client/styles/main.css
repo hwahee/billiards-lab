@@ -1913,15 +1913,14 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
   text-align: center;
 }
 
-/* ── Shot deck: spin pad | dial · power · Strike | power rail ─────────────── */
+/* ── Shot deck: spin pad | aim pad over Strike ───────────────────────────── */
 /* Sizes are variables so a phone, a phone held sideways and a desktop share
    one layout. The pad fits the stage's width on narrow phones. */
 .shot-deck {
   --deck-pad: clamp(8.5rem, 100cqi - 13.25rem, 11.25rem);
   --deck-side: 9rem;
-  --deck-dial: 5.75rem;
-  --deck-rail: 2.25rem;
   --deck-strike: 2.625rem;
+  --deck-stroke-gap: 0.5rem;
   --deck-gap: 0.875rem;
   --deck-ink: #f4efe2;
   --deck-card: linear-gradient(180deg, #19242e, #121a22);
@@ -1944,15 +1943,13 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
 }
 
 .shot-deck__stroke {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--deck-rail);
-  grid-template-rows: minmax(0, 1fr) auto auto;
-  grid-template-areas:
-    'dial rail'
-    'speed rail'
-    'strike rail';
-  column-gap: 0.625rem;
-  row-gap: 0.375rem;
+  /* The aim pad takes what the pad's height leaves over Strike. */
+  --deck-aim: min(var(--deck-side), var(--deck-pad) - var(--deck-strike) - var(--deck-stroke-gap));
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
   width: var(--deck-side);
   height: var(--deck-pad);
 }
@@ -1978,22 +1975,19 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
 
 /* Pressed (waiting to tell a drag from a hold) and fine-adjusting. */
 .spin-pad__face--pressed,
-.deck-dial--pressed,
-.deck-rail--pressed {
+.aim-pad--pressed {
   box-shadow: 0 0 0 3px rgb(242 193 78 / 0.35);
 }
 
 .spin-pad__face--fine,
-.deck-dial--fine,
-.deck-rail--fine {
+.aim-pad--fine {
   box-shadow:
     0 0 0 3px #f2c14e,
     0 0 22px rgb(242 193 78 / 0.55);
 }
 
 .spin-pad__face:focus-visible,
-.deck-dial:focus-visible,
-.deck-rail:focus-visible,
+.aim-pad:focus-visible,
 .shot-deck__strike:focus-visible,
 .spin-pad__reset:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-focus);
@@ -2002,15 +1996,10 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
 
 /* Not this tab's shot: the controls dim; Strike says why. */
 .shot-deck--idle .spin-pad__face,
-.shot-deck--idle .deck-dial,
-.shot-deck--idle .deck-rail {
+.shot-deck--idle .aim-pad {
   opacity: 0.5;
   filter: saturate(0.4);
   cursor: default;
-}
-
-.shot-deck--idle .shot-deck__speed {
-  opacity: 0.5;
 }
 
 /* Spin pad: a cream square, the biggest thing on the deck. */
@@ -2111,75 +2100,120 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
   inset: -0.5rem;
 }
 
-/* Direction dial: which way, nothing more. */
-.deck-dial {
-  grid-area: dial;
-  justify-self: center;
-  align-self: center;
+/* Aim pad: an outer wheel for direction, a hub for power. */
+.aim-pad__frame {
+  position: relative;
+  width: var(--deck-aim);
+  height: var(--deck-aim);
+}
+
+.aim-pad {
+  width: 100%;
   height: 100%;
-  max-height: var(--deck-dial);
-  aspect-ratio: 1;
   border-radius: 50%;
   cursor: grab;
   touch-action: none;
   transition: box-shadow 0.15s;
 }
 
-.deck-dial svg {
+.aim-pad svg {
   display: block;
   width: 100%;
   height: 100%;
 }
 
-.deck-dial__face {
-  fill: #1b2731;
-  stroke: #33414d;
-  stroke-width: 2;
+.aim-pad__wheel {
+  fill: none;
+  stroke: #1b2731;
+  transition: stroke 0.15s;
 }
 
-.deck-dial__tick {
-  stroke: #4a5864;
-  stroke-width: 1.5;
+.aim-pad--wheel .aim-pad__wheel {
+  stroke: #2a3a47;
 }
 
-.deck-dial__tick--major {
-  stroke: #8796a2;
-  stroke-width: 2.5;
-}
-
-.deck-dial__needle {
-  stroke: var(--deck-ink);
-  stroke-width: 4;
+.aim-pad__tick {
+  stroke: rgb(244 239 226 / 0.14);
+  stroke-width: 1;
   stroke-linecap: round;
 }
 
-.deck-dial__knob,
-.deck-dial__hub {
+.aim-pad__tick--major {
+  stroke: rgb(244 239 226 / 0.3);
+  stroke-width: 1.6;
+}
+
+.aim-pad__marker {
+  stroke: var(--deck-ink);
+  stroke-width: 1.6;
+}
+
+.aim-pad__hub {
+  fill: #0f161c;
+  stroke: #33414d;
+  stroke-width: 1;
+  transition: stroke 0.15s;
+}
+
+.aim-pad--hub .aim-pad__hub {
+  stroke: var(--deck-power-color, #63d2a4);
+  stroke-width: 1.6;
+}
+
+.aim-pad__fill {
+  fill-opacity: 0.28;
+}
+
+.aim-pad__arrows {
+  fill: none;
+  stroke: rgb(244 239 226 / 0.4);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.aim-pad__speed,
+.aim-pad__unit {
+  text-anchor: middle;
+  font-variant-numeric: tabular-nums;
+}
+
+.aim-pad__speed {
+  font-size: 11px;
+  font-weight: 700;
   fill: var(--deck-ink);
 }
 
-/* Power: the value over Strike. */
-.shot-deck__speed {
-  grid-area: speed;
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 0.375rem;
-  margin: 0;
-  font-size: 0.75rem;
-  color: rgb(244 239 226 / 0.7);
+.aim-pad__unit {
+  font-size: 5px;
+  fill: rgb(244 239 226 / 0.6);
 }
 
-.shot-deck__speed strong {
-  font-size: 0.875rem;
-  color: var(--deck-ink);
+/* The speed, above the hub while a finger covers it. */
+.aim-pad__bubble {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  z-index: 2;
+  padding: 0.3rem 0.65rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+  color: var(--deck-ink);
+  background: #0d1319;
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.5);
+  transform: translate(-50%, calc(-100% - 0.5rem));
+  pointer-events: none;
 }
 
 /* Strike: small and flat; its bottom edge is the power colour. */
 .shot-deck__strike {
-  grid-area: strike;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  width: 100%;
   height: var(--deck-strike);
   padding: 0 0.25rem;
   font: inherit;
@@ -2196,6 +2230,13 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
   cursor: pointer;
 }
 
+.shot-deck__strike-speed {
+  font-size: 0.75rem;
+  font-weight: 600;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
 .shot-deck__strike--wait {
   font-size: 0.75rem;
   font-weight: 600;
@@ -2210,51 +2251,6 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
   color: #0b1a3a;
   background: radial-gradient(circle at 35% 30%, #b9cfff, #7aa0f0 75%);
   box-shadow: 0 6px 14px rgb(0 0 0 / 0.35);
-}
-
-/* Power rail: the deck's full height, soft at the bottom, hard at the top. */
-.deck-rail {
-  grid-area: rail;
-  position: relative;
-  border-radius: 999px;
-  cursor: pointer;
-  touch-action: none;
-  transition: box-shadow 0.15s;
-}
-
-.deck-rail__track {
-  position: absolute;
-  top: calc(var(--deck-rail) / 2 - 0.25rem);
-  bottom: calc(var(--deck-rail) / 2 - 0.25rem);
-  left: 50%;
-  width: 0.5rem;
-  margin-left: -0.25rem;
-  overflow: hidden;
-  background: #26323c;
-  border-radius: 999px;
-}
-
-.deck-rail__fill {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(0deg, #63d2a4, #f2c14e 60%, #e8623c);
-  clip-path: inset(calc((1 - var(--deck-power, 0)) * 100%) 0 0 0);
-}
-
-/* Matches the pointer mapping: the thumb's centre travels between half the
-   rail's width from either end. */
-.deck-rail__thumb {
-  position: absolute;
-  left: 50%;
-  bottom: calc(var(--deck-rail) / 2 + var(--deck-power, 0) * (100% - var(--deck-rail)));
-  width: 1.5rem;
-  height: 1.5rem;
-  background: var(--deck-ink);
-  border-radius: 50%;
-  box-shadow:
-    0 0 0 4px var(--deck-power-color, #63d2a4),
-    0 3px 8px rgb(0 0 0 / 0.45);
-  transform: translate(-50%, 50%);
 }
 
 /* A phone held sideways: the deck splits — spin under the left thumb,
@@ -2294,24 +2290,10 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
   .shot-deck {
     --deck-pad: 14.375rem;
     --deck-side: 11.75rem;
-    --deck-dial: 7.5rem;
-    --deck-rail: 2.875rem;
     --deck-strike: 3.375rem;
     --deck-gap: 1.75rem;
 
     padding: 1.125rem 1.5rem;
-  }
-
-  .shot-deck__stroke {
-    row-gap: 0.5rem;
-  }
-
-  .shot-deck__speed {
-    font-size: 0.875rem;
-  }
-
-  .shot-deck__speed strong {
-    font-size: 1.0625rem;
   }
 
   .shot-deck__strike {

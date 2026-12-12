@@ -1,9 +1,8 @@
 /**
  * The value model of aiming: a bearing and a power.
  *
- * The direction dial, the power rail, the strike button and the sightline
- * all read and nudge these the same way; keeping the conversions here means
- * they are tested once.
+ * The aim pad, the strike button and the sightline all read and nudge these
+ * the same way; keeping the conversions here means they are tested once.
  */
 
 /** Shot speeds the widgets map onto, matching the engine's usable range (m/s). */
@@ -61,4 +60,86 @@ export function screenBearingDeg(
 /** The shortest signed turn from bearing `from` to bearing `to`, in (-180, 180]. */
 export function turnDeg(from: number, to: number): number {
   return normaliseDeg(to - from);
+}
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The aim pad is one circle with two parts: an outer wheel that turns the
+ * direction, and a hub inside it that sets the power. The wheel begins at
+ * this share of the circle's radius.
+ */
+const AIM_WHEEL_INNER = 0.62;
+
+/**
+ * Closer to the centre than this share of the radius, a finger's bearing
+ * swings wildly for a tiny movement, so it does not turn the wheel.
+ */
+const TURN_DEAD_ZONE = 0.3;
+
+export type AimZone = 'wheel' | 'hub';
+
+const centreOf = (box: Box): Point => ({
+  x: box.left + box.width / 2,
+  y: box.top + box.height / 2,
+});
+
+/** Which part of the aim pad a press at `at` grabbed. */
+export function aimZone(box: Box, at: Point): AimZone {
+  const centre = centreOf(box);
+  const r = Math.hypot(at.x - centre.x, at.y - centre.y) / (box.width / 2);
+  return r >= AIM_WHEEL_INNER ? 'wheel' : 'hub';
+}
+
+/** The bearing of `at` seen from the pad's centre. */
+export function aimBearingDeg(box: Box, at: Point): number {
+  return screenBearingDeg(centreOf(box), at);
+}
+
+/**
+ * How far a finger has turned the wheel, summed move by move so a long
+ * drag can go round more than once. `last` is null while the finger is in
+ * the dead zone around the centre (and before the first point).
+ */
+export interface WheelTurn {
+  last: number | null;
+  totalDeg: number;
+}
+
+export const WHEEL_TURN_START: WheelTurn = { last: null, totalDeg: 0 };
+
+export function trackWheelTurn(turn: WheelTurn, box: Box, at: Point): WheelTurn {
+  const centre = centreOf(box);
+  const r = Math.hypot(at.x - centre.x, at.y - centre.y) / (box.width / 2);
+  if (r < TURN_DEAD_ZONE) return { last: null, totalDeg: turn.totalDeg };
+  const bearing = screenBearingDeg(centre, at);
+  return {
+    last: bearing,
+    totalDeg: turn.last === null ? turn.totalDeg : turn.totalDeg + turnDeg(turn.last, bearing),
+  };
+}
+
+/**
+ * Power after dragging the hub from `fromY` to `toY` (screen y grows
+ * down): up is harder, and `span` px of travel (times `gain`) covers the
+ * whole range.
+ */
+export function dragPower(
+  start: number,
+  fromY: number,
+  toY: number,
+  span: number,
+  gain = 1,
+): number {
+  return clamp01(start + ((fromY - toY) / Math.max(1, span)) * gain);
 }

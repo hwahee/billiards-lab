@@ -1,25 +1,25 @@
 /**
  * The shot deck: everything a shot needs, on one card under the view.
  *
- *   ┌──────────┐ ╭────╮  ┃
- *   │   spin   │ │dial│  ┃ power
- *   │   pad    │ ╰────╯  ┃ rail
- *   │          │ power   ┃
- *   │          │ [Strike]┃
+ *   ┌──────────┐  ╭──────╮
+ *   │   spin   │  │wheel │  aim pad: the wheel turns the direction,
+ *   │   pad    │  │ (2.5)│  the hub sets the power
+ *   │          │  ╰──────╯
+ *   │          │ [Strike 2.5]
  *   └──────────┘
  *
- * The spin pad is the largest control because a point inside it is picked;
- * the dial only says which way, so it is smaller; the power rail runs the
- * deck's full height so power has fine resolution; Strike is a small, flat
- * button whose bottom edge shows the power colour.
+ * The spin pad is the largest control because a point inside it is picked.
+ * The aim pad sets direction and power in one circle (see aim/aim-pad).
+ * Strike is a small, flat button under it whose bottom edge shows the power
+ * colour.
  *
  * The deck sits in its own row under the canvas (in its own columns either
  * side of it on a phone held sideways), so it never covers a ball, and it
  * stays put whoever's turn it is — the controls dim and Strike says why it
  * can't strike (their turn, pick a seat, the ball is rolling).
  *
- * Every control works the same way (see ui/fine-drag): press and drag to
- * set, hold still first and drag to fine-adjust — the "fine" chip shows
+ * Both pads work the same way (see ui/fine-drag): press and drag to set,
+ * hold still first and drag to fine-adjust — the "fine" chip shows
  * while that is happening.
  */
 import { useState, type CSSProperties } from 'react';
@@ -28,9 +28,8 @@ import type { MessageKey } from '@shared/i18n';
 
 import { useI18n } from '../i18n/locale-context';
 import { TESTID } from '../testing/testids';
-import { DirectionDial } from './aim/direction-dial';
+import { AimPad } from './aim/aim-pad';
 import { powerColor, powerToSpeed, speedToPower } from './aim/model';
-import { PowerRail } from './aim/power-rail';
 import { turnMessage } from './game-status';
 import { SpinPad } from './spin/spin-pad';
 import { activeAimCue, type BilliardsSim } from './use-billiards';
@@ -75,17 +74,17 @@ export function ShotDeck({ sim, onPickSeat }: { sim: BilliardsSim; onPickSeat: (
       </div>
       <div className="shot-deck__dock shot-deck__dock--stroke">
         <div className="shot-deck__stroke">
-          <DirectionDial
+          <AimPad
             directionDeg={shot.directionDeg}
-            onChange={(directionDeg) => setShot({ ...shot, directionDeg })}
-            label={t('billiards.deck.direction')}
+            power={power}
+            speed={shot.speed}
+            onChange={(next) =>
+              setShot({ ...shot, directionDeg: next.directionDeg, speed: powerToSpeed(next.power) })
+            }
+            label={t('billiards.deck.aim')}
             disabled={!canShoot}
             onFineChange={setFine}
           />
-          <p className="shot-deck__speed" aria-hidden>
-            <span>{t('billiards.deck.powerShort')}</span>
-            <strong>{shot.speed.toFixed(1)} m/s</strong>
-          </p>
           <button
             type="button"
             className={
@@ -101,15 +100,10 @@ export function ShotDeck({ sim, onPickSeat }: { sim: BilliardsSim; onPickSeat: (
             data-testid={TESTID.billiards.strike}
           >
             {t(strike.key)}
+            {strike.action === 'strike' && (
+              <small className="shot-deck__strike-speed">{shot.speed.toFixed(1)} m/s</small>
+            )}
           </button>
-          <PowerRail
-            power={power}
-            speed={shot.speed}
-            onChange={(next) => setShot({ ...shot, speed: powerToSpeed(next) })}
-            label={t('billiards.deck.power')}
-            disabled={!canShoot}
-            onFineChange={setFine}
-          />
         </div>
       </div>
       {fine && (
