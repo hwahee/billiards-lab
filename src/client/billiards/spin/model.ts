@@ -1,30 +1,47 @@
 /**
- * The value model of the in-view spin controls.
+ * The value model of the spin pad.
  *
- * Spin is set the way a player thinks about it: WHERE ON THE CUE BALL the
- * cue tip meets it. The hit-point pad is the ball's face seen from behind
- * the cue — above the centre is follow (topspin), below is draw (backspin),
- * left or right of it is side (english). The contact point must lie on the
- * ball, so the pad is a disc: points outside it are pulled back onto its
- * edge. Curve (roll spin around the travel axis) has no place on the face
- * and gets its own left/right control.
+ * Spin is set on one square pad, the way a player thinks about it: up is
+ * follow (topspin), down is draw (backspin), left and right are side spin.
+ * The pad is square on purpose — every corner is reachable, so full follow
+ * and full side combine — and points outside it are pulled back onto its
+ * edge.
+ *
+ * Side spin also bends the path: a ball struck off-centre swerves while it
+ * slides. The engine already curves a sliding ball that spins around its
+ * travel axis (rollspin, see physics.ts), so the shot couples a fixed share
+ * of the side spin into rollspin (`SWERVE_RATIO`). How far the ball bends
+ * then follows from the engine itself: follow shortens the sliding phase and
+ * with it the bend, draw lengthens both.
  *
  * Everything here is a pure conversion, tested once, so the pad's painter,
  * its pointer handling and its keyboard handling cannot disagree.
  */
 
-/** Largest |topspin| and |sidespin| the pad reaches (rad/s) — the old sliders' range. */
+/** Largest |topspin| and |sidespin| the pad reaches (rad/s). */
 export const SPIN_LIMIT = 250;
-/** Largest |rollspin| the curve control reaches (rad/s). */
-export const CURVE_LIMIT = 250;
 
 /**
- * Keyboard increments in pad units (1 = the ball's edge): 10 and 50 rad/s,
+ * Share of the side spin that becomes swerve (rollspin per sidespin). At
+ * 1.5 m/s with full left spin the ball bends about 33 cm over its first
+ * metre without follow, about 8 cm with follow 200.
+ */
+const SWERVE_RATIO = 0.2;
+
+/**
+ * Keyboard increments in pad units (1 = the pad's edge): 10 and 50 rad/s,
  * whole numbers so repeated presses don't accumulate rounding.
  */
 export const SPIN_STEP = { fine: 0.04, coarse: 0.2 } as const;
 
-/** A point on the pad: x to the right, y UP, the ball's edge at radius 1. */
+/**
+ * The share of the pad's box the face spans; the margin around it holds the
+ * follow/draw/left/right labels, so a finger on a label still means "the
+ * edge".
+ */
+export const PAD_FACE_SPAN = 0.84;
+
+/** A point on the pad: x to the right, y UP, the pad's edges at ±1. */
 export interface PadPoint {
   x: number;
   y: number;
@@ -33,32 +50,38 @@ export interface PadPoint {
 export interface FaceSpin {
   /** rad/s; > 0 follow, < 0 draw. */
   topspin: number;
-  /** rad/s; > 0 left english (bends left of travel), < 0 right english. */
+  /** rad/s; > 0 left side spin (bends left of travel), < 0 right. */
   sidespin: number;
 }
 
-/** Pulls a point outside the ball's face back onto its edge. */
-export function clampToFace({ x, y }: PadPoint): PadPoint {
-  const r = Math.hypot(x, y);
-  return r > 1 ? { x: x / r, y: y / r } : { x, y };
+const clampUnit = (value: number) => Math.min(1, Math.max(-1, value));
+
+/** Pulls a point outside the square back onto its edge. */
+export function clampToPad({ x, y }: PadPoint): PadPoint {
+  return { x: clampUnit(x), y: clampUnit(y) };
 }
 
 /**
- * Where the cue meets the ball → the spin it puts on. Hitting left of
- * centre is left english, which the engine counts as positive sidespin.
- * Rounded to whole rad/s so a resting finger doesn't jitter the preview.
+ * Where on the pad → the spin it puts on. Left of centre is left side spin,
+ * which the engine counts as positive sidespin. Rounded to whole rad/s so a
+ * resting finger doesn't jitter the preview.
  */
 export function padPointToSpin(point: PadPoint): FaceSpin {
-  const { x, y } = clampToFace(point);
+  const { x, y } = clampToPad(point);
   return {
     topspin: Math.round(y * SPIN_LIMIT) || 0,
     sidespin: Math.round(-x * SPIN_LIMIT) || 0,
   };
 }
 
-/** The spin → where on the face it is drawn (clamped onto the face). */
+/** The spin → where on the pad it is drawn. */
 export function spinToPadPoint({ topspin, sidespin }: FaceSpin): PadPoint {
-  return clampToFace({ x: -sidespin / SPIN_LIMIT, y: topspin / SPIN_LIMIT });
+  return clampToPad({ x: -sidespin / SPIN_LIMIT, y: topspin / SPIN_LIMIT });
+}
+
+/** The swerve (rollspin, rad/s) that goes with a side spin: same sign, same side. */
+export function swerveFor(sidespin: number): number {
+  return sidespin * SWERVE_RATIO;
 }
 
 /**
@@ -72,29 +95,34 @@ export function boxOffsetToPadPoint(
   width: number,
   height: number,
 ): PadPoint {
-  const radius = Math.min(width, height) / 2;
-  if (radius <= 0) return { x: 0, y: 0 };
-  return clampToFace({
-    x: (offsetX - width / 2) / radius,
-    y: (height / 2 - offsetY) / radius,
+  const halfX = (width * PAD_FACE_SPAN) / 2;
+  const halfY = (height * PAD_FACE_SPAN) / 2;
+  if (halfX <= 0 || halfY <= 0) return { x: 0, y: 0 };
+  return clampToPad({
+    x: (offsetX - width / 2) / halfX,
+    y: (height / 2 - offsetY) / halfY,
   });
 }
 
-/** Moves the hit point by (dx, dy) pad units, staying on the face. */
-export function nudgePadPoint(point: PadPoint, dx: number, dy: number): PadPoint {
-  return clampToFace({ x: point.x + dx, y: point.y + dy });
-}
-
 /**
- * Curve ↔ position on its track, 0 = far left … 1 = far right. The track
- * reads the way the ball bends: further left curves further left, which the
- * engine counts as positive roll spin.
+ * A drag of (dx, dy) screen pixels on a box `width` × `height` → the same
+ * drag in pad units, scaled by `gain` (1 = the face follows the finger;
+ * fine adjustment uses less).
  */
-export function curveToTrack(rollspin: number): number {
-  return Math.min(1, Math.max(0, 0.5 - rollspin / (2 * CURVE_LIMIT)));
+export function dragToPadDelta(
+  dx: number,
+  dy: number,
+  width: number,
+  height: number,
+  gain: number,
+): PadPoint {
+  const halfX = (width * PAD_FACE_SPAN) / 2;
+  const halfY = (height * PAD_FACE_SPAN) / 2;
+  if (halfX <= 0 || halfY <= 0) return { x: 0, y: 0 };
+  return { x: (dx / halfX) * gain, y: (-dy / halfY) * gain };
 }
 
-export function trackToCurve(position: number): number {
-  const clamped = Math.min(1, Math.max(0, position));
-  return Math.round((0.5 - clamped) * 2 * CURVE_LIMIT) || 0;
+/** Moves the point by (dx, dy) pad units, staying on the pad. */
+export function nudgePadPoint(point: PadPoint, dx: number, dy: number): PadPoint {
+  return clampToPad({ x: point.x + dx, y: point.y + dy });
 }

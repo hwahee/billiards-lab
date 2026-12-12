@@ -29,12 +29,11 @@
 - **쿼터니온 기반 회전** — 각 공은 단위 쿼터니온으로 자세(orientation)를 유지하며, 매
   스텝 각속도로부터 `q ← Δq(ω·dt) ⊗ q`로 적분됩니다. 구르기, 쿠션 반사, 공끼리 충돌로
   각속도가 바뀌면 그대로 눈에 보이는 회전에 반영됩니다.
-- **타격 변수** — 초기 속도·방향·횡속도, 탑스핀/백스핀(밀어치기·끌어치기),
-  사이드스핀(회전 반사), 롤스핀(미끄러지는 동안 휘어지는 곡선 구질). 스핀은 화면 왼쪽 아래의
-  **당점 패드**(큐볼의 어디를 칠지)와 **커브 트랙**으로 화면 안에서 바로 정합니다.
-- **조준 방식 선택** — 방향과 세기를 정하는 방식을 고를 수 있습니다(브라우저마다 기억):
-  공 주위 노브 돌리기, 큐 당기기, 떠 있는 다이얼 패널, 화면 구석 HUD(키보드 조작 가능).
-  어느 방식이든 큐볼 위의 **Strike** 버튼으로 칩니다.
+- **샷 덱** — 화면 아래 카드 하나에서 샷을 정하고 칩니다. 왼쪽의 큰 정사각형 **스핀 패드**
+  (위 탑스핀, 아래 백스핀, 좌우 사이드스핀 — 사이드스핀은 미끄러지는 동안 공을 휘게도
+  함), 원 하나로 방향과 세기를 정하는 **조준 원**(바깥 휠을 돌리면 방향, 가운데를 위아래로 끌면 세기),
+  그 아래 작은 **치기** 버튼. 누르고 바로 끌면 값이 손가락을 따라가고, 누른 채 잠깐 기다렸다 끌면 조금씩(1/4)
+  움직이는 **미세 조정**이 됩니다. 휴대폰을 가로로 들면 덱이 화면 양옆으로 나뉩니다.
 - **물리 계수 실시간 튜닝** — 마찰(미끄럼/구름/스핀 감쇠), 쿠션·공 반발/마찰 계수를
   조절하면 예측 경로가 즉시 다시 계산됩니다.
 - **시뮬레이션 제어** — 재생 속도(0.1–3×), 일시정지/재개, 1/60 s 단위 스텝 실행, 리셋.
@@ -161,11 +160,12 @@ DB_DRIVER=memory AUTH_DRIVER=none bun run dev   # 외부 서비스 없이 바로
 | 클라이언트 룸 상태 (명령 전송, 로컬 궤적 재생)         | `src/client/billiards/use-billiards.ts`                                    |
 | 전체화면 (네이티브 / 페이지 안 대체)                   | `src/client/billiards/use-stage-fullscreen.ts`                             |
 | 게임 HUD (좌석·차례, 초대)                             | `src/client/billiards/game-status.tsx`, `share-room-button.tsx`            |
-| 화면 안 스핀 조작 (당점 패드, 커브 트랙)               | `src/client/billiards/spin/`                                               |
-| 조준 방식 (등록부, 계약, 공용 모델)                    | `src/client/billiards/aim/`                                                |
-| 3D 안의 UI 바탕 (빌보드 규칙, 패널, HUD, 드래그)       | `src/client/billiards/ui/`                                                 |
-| 3D 씬 (테이블, 포켓, 공, 예측 경로)                    | `src/client/billiards/scene.tsx`                                           |
-| 컨트롤 패널 (실험실 / 게임)                            | `src/client/billiards/controls.tsx`                                        |
+| 샷 덱 (스핀 패드, 조준 원, 치기)                       | `src/client/billiards/shot-deck.tsx`                                       |
+| 스핀 패드와 모델 (정사각형, 휨)                        | `src/client/billiards/spin/`                                               |
+| 조준 원(휠 + 가운데), 조준선, 조준 모델                | `src/client/billiards/aim/`                                                |
+| UI 바탕 (HUD 층, 씬 드래그, 미세 조정 드래그)          | `src/client/billiards/ui/`                                                 |
+| 3D 씬 (테이블, 포켓, 공, 조준선, 예측 경로)            | `src/client/billiards/scene.tsx`                                           |
+| 실험실 패널 (테이블, 시뮬레이션, 물리)                 | `src/client/billiards/controls.tsx`                                        |
 | 로비 / 룸 페이지                                       | `src/client/pages/billiards-lobby-page.tsx`, `billiards-page.tsx`          |
 
 ## 물리 모델 (요약)

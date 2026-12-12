@@ -9,6 +9,8 @@ import type { MessageKey, MessageParams } from '@shared/i18n';
 import { GAME_PRESETS, type BilliardsVariant, type GamePreset } from '@shared/billiards/game-state';
 import type { StrikeInput } from '@shared/billiards/physics';
 
+import { swerveFor } from './spin/model';
+
 export interface BallSpec {
   id: string;
   /** Base surface colour (solid balls) or stripe colour (striped balls). */
@@ -105,33 +107,30 @@ export interface ShotSettings {
   speed: number;
   /** degrees; 0 = +x, counter-clockwise seen from above. */
   directionDeg: number;
-  /** m/s perpendicular to aim; > 0 starts moving left of travel. */
-  lateralSpeed: number;
   /** rad/s; > 0 topspin (follow), < 0 backspin (draw). */
   topspin: number;
-  /** rad/s; > 0 bends left of travel. */
+  /** rad/s; > 0 left side spin — bends left off a cushion and swerves left while sliding. */
   sidespin: number;
-  /** rad/s around the travel axis; > 0 curves left while sliding. */
-  rollspin: number;
 }
 
 export const DEFAULT_SHOT: ShotSettings = {
   speed: 2.5,
   directionDeg: 13,
-  lateralSpeed: 0,
   topspin: 0,
   sidespin: 0,
-  rollspin: 0,
 };
 
-/** Maps the UI shot settings onto the engine's strike variables. */
+/**
+ * Maps the UI shot settings onto the engine's strike variables. The ball
+ * always starts along the aim (no lateral speed); its swerve comes from the
+ * side spin (see spin/model).
+ */
 export function toStrikeInput(shot: ShotSettings): StrikeInput {
   return {
     speed: shot.speed,
     directionRad: (shot.directionDeg * Math.PI) / 180,
-    lateralSpeed: shot.lateralSpeed,
     topspin: shot.topspin,
     sidespin: shot.sidespin,
-    rollspin: shot.rollspin,
+    rollspin: swerveFor(shot.sidespin),
   };
 }

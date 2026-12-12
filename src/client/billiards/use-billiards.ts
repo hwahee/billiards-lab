@@ -169,6 +169,19 @@ export interface BilliardsSim {
   renderBalls: (nowMs: number) => readonly BallState[];
 }
 
+/**
+ * The cue ball a shot would be taken from, or null when none can be taken
+ * now — mid-shot, cue ball in the tray, or not this tab's turn (a game
+ * waiting for players counts as nobody's turn). The shot deck, the
+ * sightline and the prediction all gate on this one answer.
+ */
+export function activeAimCue(sim: BilliardsSim): BallState | null {
+  if (sim.phase !== 'idle') return null;
+  if (!sim.isMyTurn) return null; // a game's other seat, a spectator, or seats still open
+  const cue = sim.snapshot.find((ball) => ball.id === GAME_PRESETS[sim.variant].cueBallId);
+  return cue && !cue.potted ? cue : null;
+}
+
 function isBilliardsLiveMessage(value: unknown): value is BilliardsLiveMessage {
   return (
     typeof value === 'object' &&

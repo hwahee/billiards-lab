@@ -1913,272 +1913,389 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
   text-align: center;
 }
 
-/* ── Aim HUD (the screen-space aim scheme) ────────────────────────────────── */
-.aim-hud {
+/* ── Shot deck: spin pad | aim pad over Strike ───────────────────────────── */
+/* Sizes are variables so a phone, a phone held sideways and a desktop share
+   one layout. The pad fits the stage's width on narrow phones. */
+.shot-deck {
+  --deck-pad: clamp(8.5rem, 100cqi - 13.25rem, 11.25rem);
+  --deck-side: 9rem;
+  --deck-strike: 2.625rem;
+  --deck-stroke-gap: 0.5rem;
+  --deck-gap: 0.875rem;
+  --deck-ink: #f4efe2;
+  --deck-card: linear-gradient(180deg, #19242e, #121a22);
+
+  grid-area: deck;
+  justify-self: center;
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  background: rgb(11 18 26 / 0.82);
-  border: var(--border-width) solid rgb(244 239 226 / 0.18);
-  border-radius: var(--radius-surface);
+  gap: var(--deck-gap);
+  margin: 0 var(--space-3) max(var(--space-3), env(safe-area-inset-bottom, 0));
+  padding: 0.875rem;
+  color: var(--deck-ink);
+  background: var(--deck-card);
+  border: 1px solid rgb(244 239 226 / 0.07);
+  border-radius: 1.75rem;
+  box-shadow:
+    0 14px 34px rgb(0 0 0 / 0.45),
+    inset 0 1px 0 rgb(255 255 255 / 0.05);
 }
 
-.aim-hud__dial {
-  width: 5.5rem;
-  height: 5.5rem;
-  flex-shrink: 0;
+.shot-deck__stroke {
+  /* The aim pad takes what the pad's height leaves over Strike. */
+  --deck-aim: min(var(--deck-side), var(--deck-pad) - var(--deck-strike) - var(--deck-stroke-gap));
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: var(--deck-side);
+  height: var(--deck-pad);
+}
+
+/* The yellow "fine adjust" chip floats just above the deck, over the view. */
+.shot-deck__chip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 0.75rem);
+  z-index: 5;
+  margin: 0;
+  padding: 0.375rem 0.875rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #2a1d00;
+  background: #f2c14e;
+  border-radius: 999px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* Pressed (waiting to tell a drag from a hold) and fine-adjusting. */
+.spin-pad__face--pressed,
+.aim-pad--pressed {
+  box-shadow: 0 0 0 3px rgb(242 193 78 / 0.35);
+}
+
+.spin-pad__face--fine,
+.aim-pad--fine {
+  box-shadow:
+    0 0 0 3px #f2c14e,
+    0 0 22px rgb(242 193 78 / 0.55);
+}
+
+.spin-pad__face:focus-visible,
+.aim-pad:focus-visible,
+.shot-deck__strike:focus-visible,
+.spin-pad__reset:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+/* Not this tab's shot: the controls dim; Strike says why. */
+.shot-deck--idle .spin-pad__face,
+.shot-deck--idle .aim-pad {
+  opacity: 0.5;
+  filter: saturate(0.4);
+  cursor: default;
+}
+
+/* Spin pad: a cream square, the biggest thing on the deck. */
+.spin-pad {
+  position: relative;
+  width: var(--deck-pad);
+  height: var(--deck-pad);
+}
+
+.spin-pad__face {
+  width: 100%;
+  height: 100%;
+  border-radius: 1.1rem;
+  cursor: crosshair;
+  touch-action: none;
+  transition: box-shadow 0.15s;
+}
+
+.spin-pad__face svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.spin-pad__bg {
+  fill: #f1e9d8;
+}
+
+.spin-pad__grid {
+  fill: none;
+  stroke: #bfb39b;
+  stroke-width: 0.7;
+}
+
+.spin-pad__grid--third {
+  stroke: #d9cfba;
+  stroke-width: 0.6;
+  stroke-dasharray: 1.5 2.5;
+}
+
+.spin-pad__label {
+  font-size: 6px;
+  font-weight: 600;
+  fill: #7a6f5e;
+  text-anchor: middle;
+}
+
+.spin-pad__offset {
+  stroke: #c8372c;
+  stroke-opacity: 0.7;
+  stroke-width: 1;
+}
+
+.spin-pad__tip {
+  fill: #c8372c;
+  stroke: #fff;
+  stroke-width: 1.3;
+}
+
+/* The value, above the finger while the pad is held. */
+.spin-pad__bubble {
+  position: absolute;
+  z-index: 2;
+  padding: 0.3rem 0.65rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--deck-ink);
+  background: #0d1319;
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.5);
+  transform: translate(-50%, calc(-100% - 1.9rem));
+  pointer-events: none;
+}
+
+/* Back to the centre: a badge on the pad's corner, with a thumb-sized hit area. */
+.spin-pad__reset {
+  position: absolute;
+  top: -0.625rem;
+  right: -0.625rem;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  color: var(--deck-ink);
+  background: #1b2833;
+  border: 1px solid rgb(244 239 226 / 0.25);
+  border-radius: 50%;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.4);
+  cursor: pointer;
+}
+
+.spin-pad__reset::before {
+  content: '';
+  position: absolute;
+  inset: -0.5rem;
+}
+
+/* Aim pad: an outer wheel for direction, a hub for power. */
+.aim-pad__frame {
+  position: relative;
+  width: var(--deck-aim);
+  height: var(--deck-aim);
+}
+
+.aim-pad {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
   cursor: grab;
   touch-action: none;
-  border-radius: var(--radius-full);
+  transition: box-shadow 0.15s;
 }
 
-.aim-hud__dial:active {
-  cursor: grabbing;
-}
-
-.aim-hud__dial svg {
+.aim-pad svg {
   display: block;
   width: 100%;
   height: 100%;
 }
 
-.aim-hud__dial-face {
-  fill: rgb(244 239 226 / 0.06);
-  stroke: rgb(244 239 226 / 0.35);
-  stroke-width: 2;
-}
-
-.aim-hud__dial-tick {
-  stroke: rgb(244 239 226 / 0.3);
-  stroke-width: 2;
-}
-
-.aim-hud__dial-needle {
-  stroke: #f4efe2;
-  stroke-width: 4;
-  stroke-linecap: round;
-}
-
-.aim-hud__dial-knob {
-  fill: #f4efe2;
-}
-
-.aim-hud__dial-hub {
-  fill: rgb(244 239 226 / 0.8);
-}
-
-.aim-hud__stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 9rem;
-}
-
-.aim-hud__power {
-  position: relative;
-  height: 1.1rem;
-  border-radius: var(--radius-full);
-  background: rgb(244 239 226 / 0.16);
-  cursor: pointer;
-  touch-action: none;
-}
-
-.aim-hud__power-fill {
-  position: absolute;
-  inset-block: 0;
-  left: 0;
-  border-radius: var(--radius-full);
-  min-width: 1.1rem;
-}
-
-.aim-hud__power-thumb {
-  position: absolute;
-  top: 50%;
-  width: 1.05rem;
-  height: 1.05rem;
-  margin-left: -0.525rem;
-  border-radius: var(--radius-full);
-  background: #f4efe2;
-  border: 2px solid;
-  transform: translateY(-50%);
-}
-
-.aim-hud__readout {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
-  color: rgb(244 239 226 / 0.85);
-}
-
-.aim-hud__readout strong {
-  font-size: var(--font-size-body);
-  color: #f4efe2;
-}
-
-.aim-hud__dial:focus-visible,
-.aim-hud__power:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-focus);
-  outline-offset: 3px;
-}
-
-/* ── Spin HUD (hit-point pad + curve), bottom-left of the view ──────────── */
-.spin-hud {
-  display: flex;
-  align-items: stretch;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  background: rgb(11 18 26 / 0.82);
-  border: var(--border-width) solid rgb(244 239 226 / 0.18);
-  border-radius: var(--radius-surface);
-}
-
-.spin-hud__pad {
-  width: 5rem;
-  height: 5rem;
-  flex-shrink: 0;
-  cursor: pointer;
-  touch-action: none;
-  border-radius: var(--radius-full);
-}
-
-.spin-hud__pad svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.spin-hud__face {
-  fill: #f4efe2;
-  stroke: rgb(11 18 26 / 0.4);
-  stroke-width: 1.5;
-}
-
-.spin-hud__guide {
+.aim-pad__wheel {
   fill: none;
-  stroke: rgb(11 18 26 / 0.22);
-  stroke-width: 1.5;
+  stroke: #1b2731;
+  transition: stroke 0.15s;
 }
 
-.spin-hud__offset {
-  stroke: rgb(200 40 40 / 0.55);
-  stroke-width: 3;
+.aim-pad--wheel .aim-pad__wheel {
+  stroke: #2a3a47;
+}
+
+.aim-pad__tick {
+  stroke: rgb(244 239 226 / 0.14);
+  stroke-width: 1;
   stroke-linecap: round;
 }
 
-.spin-hud__tip {
-  fill: #c82828;
-  stroke: #fff;
-  stroke-width: 2;
+.aim-pad__tick--major {
+  stroke: rgb(244 239 226 / 0.3);
+  stroke-width: 1.6;
 }
 
-.spin-hud__side {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: var(--space-1);
-  width: 6.5rem;
+.aim-pad__marker {
+  stroke: var(--deck-ink);
+  stroke-width: 1.6;
 }
 
-.spin-hud__caption {
-  font-size: var(--font-size-sm);
-  color: rgb(244 239 226 / 0.75);
-  line-height: 1;
+.aim-pad__hub {
+  fill: #0f161c;
+  stroke: #33414d;
+  stroke-width: 1;
+  transition: stroke 0.15s;
 }
 
-/* The touch target is the full 2.75rem row; the track drawn inside is thin. */
-.spin-hud__curve {
-  display: flex;
-  align-items: center;
-  min-height: 2.75rem;
-  padding-inline: 0.6rem;
-  cursor: pointer;
-  touch-action: none;
-  border-radius: var(--radius-control);
+.aim-pad--hub .aim-pad__hub {
+  stroke: var(--deck-power-color, #63d2a4);
+  stroke-width: 1.6;
 }
 
-.spin-hud__curve-track {
-  position: relative;
-  flex: 1;
-  height: 0.5rem;
-  border-radius: var(--radius-full);
-  background: rgb(244 239 226 / 0.2);
+.aim-pad__fill {
+  fill-opacity: 0.28;
 }
 
-.spin-hud__curve-mid {
+.aim-pad__arrows {
+  fill: none;
+  stroke: rgb(244 239 226 / 0.4);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.aim-pad__speed,
+.aim-pad__unit {
+  text-anchor: middle;
+  font-variant-numeric: tabular-nums;
+}
+
+.aim-pad__speed {
+  font-size: 11px;
+  font-weight: 700;
+  fill: var(--deck-ink);
+}
+
+.aim-pad__unit {
+  font-size: 5px;
+  fill: rgb(244 239 226 / 0.6);
+}
+
+/* The speed, above the hub while a finger covers it. */
+.aim-pad__bubble {
   position: absolute;
-  top: -0.25rem;
-  bottom: -0.25rem;
   left: 50%;
-  width: 2px;
-  margin-left: -1px;
-  background: rgb(244 239 226 / 0.45);
-}
-
-.spin-hud__curve-thumb {
-  position: absolute;
-  top: 50%;
-  width: 1.1rem;
-  height: 1.1rem;
-  margin-left: -0.55rem;
-  border-radius: var(--radius-full);
-  background: #f4efe2;
-  border: 2px solid #c82828;
-  transform: translateY(-50%);
-}
-
-.spin-hud__footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-1);
-}
-
-.spin-hud__readout {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  line-height: 1.2;
-  color: rgb(244 239 226 / 0.85);
+  top: 0;
+  z-index: 2;
+  padding: 0.3rem 0.65rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
   white-space: nowrap;
+  color: var(--deck-ink);
+  background: #0d1319;
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.5);
+  transform: translate(-50%, calc(-100% - 0.5rem));
+  pointer-events: none;
 }
 
-.spin-hud__footer .btn,
-.spin-hud__footer .btn:hover {
-  flex-shrink: 0;
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-  padding: 0;
-  justify-content: center;
-  color: #f4efe2;
-  background: rgb(11 18 26 / 0.72);
-  border-color: rgb(244 239 226 / 0.22);
-}
-
-.spin-hud__pad:focus-visible,
-.spin-hud__curve:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-focus);
-  outline-offset: 3px;
-}
-
-/* ── Aim readout in the side panel ────────────────────────────────────────── */
-.billiards-aim-readout {
+/* Strike: small and flat; its bottom edge is the power colour. */
+.shot-deck__strike {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin: 0;
-  padding-block: 2px;
-  font-size: var(--font-size-sm);
+  justify-content: center;
+  width: 100%;
+  height: var(--deck-strike);
+  padding: 0 0.25rem;
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #06281a;
+  background: radial-gradient(circle at 35% 30%, #7deab7, #2fb877 75%);
+  border: 0;
+  border-radius: 0.8rem;
+  box-shadow:
+    inset 0 -4px 0 var(--deck-power-color, #63d2a4),
+    0 6px 14px rgb(0 0 0 / 0.35);
+  cursor: pointer;
 }
 
-.billiards-aim-hint,
-.billiards-spin-hint {
-  margin: var(--space-1) 0 0;
-  font-size: var(--font-size-sm);
+.shot-deck__strike--wait {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #d9d3c5;
+  background: #222d36;
+  box-shadow: none;
+  cursor: default;
+}
+
+.shot-deck__strike--call {
+  font-size: 0.75rem;
+  color: #0b1a3a;
+  background: radial-gradient(circle at 35% 30%, #b9cfff, #7aa0f0 75%);
+  box-shadow: 0 6px 14px rgb(0 0 0 / 0.35);
+}
+
+/* A phone held sideways: the deck splits — spin under the left thumb,
+   the stroke under the right — with the view between them. */
+@media (orientation: landscape) and (max-height: 30rem) {
+  .shot-deck {
+    --deck-pad: min(11rem, 100cqb - 3rem);
+    display: contents;
+  }
+
+  .shot-deck__dock {
+    align-self: center;
+    padding: 0.625rem;
+    background: var(--deck-card);
+    border: 1px solid rgb(244 239 226 / 0.07);
+    border-radius: 1.5rem;
+    box-shadow: 0 14px 34px rgb(0 0 0 / 0.45);
+  }
+
+  .shot-deck__dock--spin {
+    grid-area: spin;
+    margin-left: max(0.5rem, env(safe-area-inset-left, 0));
+  }
+
+  .shot-deck__dock--stroke {
+    grid-area: stroke;
+    margin-right: max(0.5rem, env(safe-area-inset-right, 0));
+  }
+
+  .shot-deck__chip {
+    bottom: 1rem;
+  }
+}
+
+/* A large screen: the same deck, bigger. */
+@media (min-width: 64rem) and (min-height: 40rem) {
+  .shot-deck {
+    --deck-pad: 14.375rem;
+    --deck-side: 11.75rem;
+    --deck-strike: 3.375rem;
+    --deck-gap: 1.75rem;
+
+    padding: 1.125rem 1.5rem;
+  }
+
+  .shot-deck__strike {
+    font-size: 1.125rem;
+  }
+
+  .shot-deck__strike--wait,
+  .shot-deck__strike--call {
+    font-size: 0.9375rem;
+  }
 }
 
 /* ── Billiards ────────────────────────────────────────────────────────────── */
@@ -2262,21 +2379,55 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
   }
 }
 
-/* On a phone the table must leave room on screen for the seats above it. */
+/* The stage: the view, and the shot deck under it. Nothing on it is text to
+   select — a long press on a control must never start a selection or the
+   callout menu. Its width is the deck's container (cqi). */
 .billiards-canvas {
   position: relative;
-  height: min(60svh, 30rem);
-  min-height: 18rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'view'
+    'deck';
+  height: min(88svh, 46rem);
+  min-height: 30rem;
+  container-type: size;
   border-radius: var(--radius-surface);
   overflow: hidden;
   border: var(--border-width) solid var(--color-border);
   background: #101820;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
+/* Beside the lab panel: the whole stage, deck included, on the first screen. */
 @media (min-width: 64rem) {
   .billiards-canvas {
-    height: min(68vh, 36rem);
-    min-height: 20rem;
+    height: min(calc(100svh - 14rem), 54rem);
+    min-height: 34rem;
+  }
+}
+
+.billiards-view {
+  grid-area: view;
+  position: relative;
+  min-height: 0;
+}
+
+@media (orientation: landscape) and (max-height: 30rem) {
+  .billiards-canvas {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: 'spin view stroke';
+  }
+
+  /* Little height: the title and the turn share one row. */
+  .billiards-canvas .hud-layer__slot--top-left {
+    flex-flow: row wrap;
+    align-items: center;
   }
 }
 
@@ -2347,9 +2498,10 @@ html:has(.billiards-canvas:fullscreen) {
   border-color: rgb(244 239 226 / 0.22);
 }
 
-/* The top-left widgets give way to the toolbar in the other corner. */
+/* The top-left widgets give way to the toolbar (up to three buttons) in the
+   other corner. */
 .billiards-canvas .hud-layer__slot--top-left {
-  max-width: min(22rem, calc(100% - 4.5rem));
+  max-width: min(22rem, calc(100% - 11rem));
 }
 
 .hud-room-bar {
@@ -2358,17 +2510,6 @@ html:has(.billiards-canvas:fullscreen) {
   gap: var(--space-2);
   max-width: 100%;
   min-width: 0;
-}
-
-/* A game's toolbar holds up to three buttons. */
-.billiards-canvas--game .hud-layer__slot--top-left {
-  max-width: calc(100% - 11rem);
-}
-
-/* The bottom-left (spin, aim HUD) gives way to the turn button / Controls. */
-.billiards-canvas--game .hud-layer__slot--bottom-left,
-.billiards-canvas--immersive .hud-layer__slot--bottom-left {
-  max-width: calc(100% - 9.5rem);
 }
 
 .hud-room-bar__title {
@@ -2382,20 +2523,32 @@ html:has(.billiards-canvas:fullscreen) {
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
 }
 
-/* The turn, bottom-right under the thumb; it opens the seats. */
+/* The turn, at the top under the title; it opens the seats. The dot and
+   the ring follow the turn. */
 .hud-turn {
+  --turn-color: rgb(244 239 226 / 0.45);
+
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 3rem;
-  padding: 0 var(--space-4);
+  min-height: 2.5rem;
+  padding: 0 var(--space-4) 0 var(--space-3);
   font: inherit;
   font-weight: 600;
   color: #f4efe2;
-  background: rgb(11 18 26 / 0.78);
-  border: 2px solid rgb(244 239 226 / 0.28);
+  background: rgb(11 18 26 / 0.85);
+  border: 0;
   border-radius: 999px;
+  box-shadow: inset 0 0 0 2px var(--turn-color);
   cursor: pointer;
+}
+
+.hud-turn__dot {
+  flex: none;
+  width: 0.5625rem;
+  height: 0.5625rem;
+  border-radius: 50%;
+  background: var(--turn-color);
 }
 
 .hud-turn:focus-visible {
@@ -2404,17 +2557,15 @@ html:has(.billiards-canvas:fullscreen) {
 }
 
 .hud-turn--call {
-  color: var(--color-primary-contrast);
-  background: var(--color-primary);
-  border-color: var(--color-primary);
+  --turn-color: #8fb3ff;
 }
 
 .hud-turn--success {
-  border-color: var(--color-success);
+  --turn-color: var(--color-success);
 }
 
 .hud-turn--warning {
-  border-color: var(--color-warning);
+  --turn-color: var(--color-warning);
 }
 
 .billiards-side {
