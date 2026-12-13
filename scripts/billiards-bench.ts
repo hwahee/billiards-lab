@@ -21,7 +21,7 @@ function measure(variant: 'carom' | 'pool', label: string, directionDeg: number)
 
   for (let i = 0; i < RUNS; i += 1) {
     const balls = cloneBalls(rack);
-    const cue = balls.find((ball) => ball.id === preset.cueBallId)!;
+    const cue = balls.find((ball) => ball.id === preset.cueBallIds[1])!;
     strike(cue, {
       speed: 4,
       // Jitter far too small to change which balls the shot wakes, but
