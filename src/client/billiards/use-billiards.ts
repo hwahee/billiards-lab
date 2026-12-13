@@ -35,6 +35,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 
 import {
   advanceUntilRest,
+  cueBallIdFor,
   GAME_PRESETS,
   placeBall as placeBallInState,
   settleBallIntoTray,
@@ -53,6 +54,7 @@ import {
 import type {
   BilliardsCommand,
   BilliardsLiveMessage,
+  BilliardsMatch,
   BilliardsPlayer,
   BilliardsRoomSnapshot,
   PlayerSeat,
@@ -60,6 +62,7 @@ import type {
   RoomPhase,
   WsSubscription,
 } from '@shared/billiards/room';
+import type { MatchRules } from '@shared/billiards/rules';
 
 import { billiardsApi } from '../api/endpoints';
 import { ApiRequestError } from '../api/http';
@@ -135,8 +138,10 @@ export interface BilliardsSim {
    * in a game only the cue ball, with ball in hand, on this tab's turn.
    */
   canPlaceBall: (ballId: string) => boolean;
-  /** Game rooms: the cue ball is in hand for the active seat (it was potted). */
+  /** Game rooms: the cue ball is in hand for the active seat (after a foul). */
   ballInHand: boolean;
+  /** The ball the active seat strikes (4-ball: white for seat 1, yellow for seat 2; a lab: seat 1's). */
+  cueBallId: string;
   /**
    * Repositions a resting ball (idle only; see canPlaceBall) — applied
    * locally at once, synced to the server throttled. In a game this is the
@@ -150,14 +155,18 @@ export interface BilliardsSim {
   /** This tab's seat, or null while not seated. */
   mySeat: PlayerSeat | null;
   activeSeat: PlayerSeat;
-  /** Both seats taken — the game is on. */
+  /** Both seats taken and nobody has won yet — the game is on. */
   matchActive: boolean;
+  /** Game rooms: scores, pool groups, the last judged shot and the winner; null in a lab. */
+  rules: MatchRules | null;
   /** Whether this tab may strike now: always in a lab; in a game, my seat's turn of an active match. */
   isMyTurn: boolean;
   /** Sit in a free seat (game rooms). */
   join: (seat: PlayerSeat) => void;
   /** Give up this tab's seat (game rooms). */
   leave: () => void;
+  /** Once the game is over: play again, same seats (seated players). */
+  rematch: () => void;
   // Render-loop interface (stable refs; no React re-renders involved).
   /** Latest local game state (drag checks, pot detection). */
   gameRef: RefObject<BilliardsGameState>;
@@ -178,8 +187,14 @@ export interface BilliardsSim {
 export function activeAimCue(sim: BilliardsSim): BallState | null {
   if (sim.phase !== 'idle') return null;
   if (!sim.isMyTurn) return null; // a game's other seat, a spectator, or seats still open
-  const cue = sim.snapshot.find((ball) => ball.id === GAME_PRESETS[sim.variant].cueBallId);
+  const cue = sim.snapshot.find((ball) => ball.id === sim.cueBallId);
   return cue && !cue.potted ? cue : null;
+}
+
+/** The scoring part of a match (everything but seats and turn). */
+function rulesOf(match: BilliardsMatch): MatchRules {
+  const { startingSeat, scores, targetScore, groups, breakShot, lastShot, winner } = match;
+  return { startingSeat, scores, targetScore, groups, breakShot, lastShot, winner };
 }
 
 function isBilliardsLiveMessage(value: unknown): value is BilliardsLiveMessage {
@@ -222,6 +237,7 @@ export function useBilliardsSim({
   const [players, setPlayers] = useState<BilliardsPlayer[]>([]);
   const [activeSeat, setActiveSeat] = useState<PlayerSeat>(1);
   const [ballInHand, setBallInHand] = useState(false);
+  const [rules, setRules] = useState<MatchRules | null>(null);
   const [playerId] = useState(getPlayerId);
 
   // Placeholder until the first server snapshot arrives (same initial rack).
@@ -248,6 +264,7 @@ export function useBilliardsSim({
   const playersRef = useRef<BilliardsPlayer[]>([]);
   const activeSeatRef = useRef<PlayerSeat>(1);
   const ballInHandRef = useRef(false);
+  const winnerRef = useRef<PlayerSeat | null>(null);
   const loadedRef = useRef(false);
 
   /** Unconditionally makes `snap` the local truth (with the rebase rule). */
@@ -298,6 +315,8 @@ export function useBilliardsSim({
     setActiveSeat(nextActiveSeat);
     ballInHandRef.current = snap.match?.ballInHand ?? false;
     setBallInHand(ballInHandRef.current);
+    winnerRef.current = snap.match?.winner ?? null;
+    setRules(snap.match ? rulesOf(snap.match) : null);
   }, []);
 
   const applySnapshot = useCallback(
@@ -475,7 +494,7 @@ export function useBilliardsSim({
   // Game rooms: both seats taken and it is our seat's turn (the server
   // would 403 anyway). Reads refs, so it is safe inside callbacks.
   const isMyTurnNow = useCallback(() => {
-    if (playersRef.current.length < 2) return false;
+    if (playersRef.current.length < 2 || winnerRef.current !== null) return false;
     const me = playersRef.current.find((p) => p.playerId === playerId);
     return me?.seat === activeSeatRef.current;
   }, [playerId]);
@@ -483,9 +502,8 @@ export function useBilliardsSim({
   const strikeCue = useCallback(() => {
     if (phaseRef.current !== 'idle') return;
     if (kind === 'game' && !isMyTurnNow()) return;
-    const cue = gameRef.current.balls.find(
-      (b) => b.id === GAME_PRESETS[variantRef.current].cueBallId,
-    );
+    const seat = kind === 'game' ? activeSeatRef.current : null;
+    const cue = gameRef.current.balls.find((b) => b.id === cueBallIdFor(variantRef.current, seat));
     if (!cue || cue.potted) return; // must be back on the table first
     const strikeShot = toStrikeInput(shot);
     runCommand(
@@ -501,6 +519,11 @@ export function useBilliardsSim({
   );
 
   const leave = useCallback(() => runCommand({ type: 'leave', playerId }), [runCommand, playerId]);
+
+  const rematch = useCallback(
+    () => runCommand({ type: 'rematch', playerId }),
+    [runCommand, playerId],
+  );
 
   const reset = useCallback(() => runCommand({ type: 'reset' }), [runCommand]);
 
@@ -555,7 +578,10 @@ export function useBilliardsSim({
       if (phaseRef.current !== 'idle') return;
       const preset = GAME_PRESETS[variantRef.current];
       if (kind === 'game') {
-        const allowed = ballId === preset.cueBallId && ballInHandRef.current && isMyTurnNow();
+        const allowed =
+          ballId === cueBallIdFor(variantRef.current, activeSeatRef.current) &&
+          ballInHandRef.current &&
+          isMyTurnNow();
         if (!allowed) return;
       }
       const table = preset.table;
@@ -636,9 +662,9 @@ export function useBilliardsSim({
   }, []);
 
   const mySeat = players.find((p) => p.playerId === playerId)?.seat ?? null;
-  const matchActive = kind === 'game' && players.length === 2;
+  const matchActive = kind === 'game' && players.length === 2 && rules?.winner == null;
   const isMyTurn = kind === 'lab' || (matchActive && mySeat === activeSeat);
-  const cueBallId = GAME_PRESETS[variant].cueBallId;
+  const cueBallId = cueBallIdFor(variant, kind === 'game' ? activeSeat : null);
 
   return {
     roomId,
@@ -665,15 +691,18 @@ export function useBilliardsSim({
     canPlaceBall: (ballId: string) =>
       kind === 'lab' || (ballInHand && isMyTurn && ballId === cueBallId),
     ballInHand,
+    cueBallId,
     placeBall,
     settleIntoTray,
     players,
     mySeat,
     activeSeat,
     matchActive,
+    rules,
     isMyTurn,
     join,
     leave,
+    rematch,
     gameRef,
     renderBalls,
   };

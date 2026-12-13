@@ -3026,3 +3026,138 @@ html:has(.billiards-canvas:fullscreen) {
   flex-shrink: 0;
   color: var(--color-text-muted);
 }
+
+/* ── Match: scoreboard, last call, game over (game rooms) ────────────────── */
+.match-board {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-sm);
+}
+
+.match-board__seat {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  background: rgb(11 18 26 / 0.62);
+  border: 1px solid rgb(244 239 226 / 0.12);
+  border-radius: 999px;
+}
+
+/* The seat to play wears the same green as its turn. */
+.match-board__seat--active {
+  border-color: rgb(110 231 160 / 0.85);
+  box-shadow: 0 0 0 1px rgb(110 231 160 / 0.4);
+}
+
+.match-board__dot {
+  display: inline-block;
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  box-shadow: inset 0 -1px 2px rgb(0 0 0 / 0.35);
+}
+
+.match-board__name {
+  color: rgb(244 239 226 / 0.82);
+}
+
+.match-board__score {
+  min-width: 1.25ch;
+  font-size: var(--font-size-body);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.match-board__group {
+  font-weight: 600;
+}
+
+.match-board__target {
+  padding: 0 var(--space-1);
+  color: rgb(244 239 226 / 0.6);
+}
+
+.match-call {
+  margin: 0;
+  max-width: 22rem;
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-size-sm);
+  color: #f4efe2;
+  background: rgb(11 18 26 / 0.62);
+  border-radius: var(--radius-control);
+}
+
+.match-call__who {
+  margin-right: 0.375rem;
+  font-weight: 600;
+  color: rgb(244 239 226 / 0.7);
+}
+
+.match-call__who::after {
+  content: ' ·';
+}
+
+.billiards-seat__ball {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: 0.375rem;
+}
+
+/* Over the view, in the middle; the table stays visible around it. */
+.match-over {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  width: min(20rem, calc(100% - 2 * var(--space-4)));
+  padding: var(--space-5) var(--space-4) var(--space-4);
+  color: #f4efe2;
+  text-align: center;
+  background: linear-gradient(180deg, #1c2833, #121a22);
+  border: 1px solid rgb(244 239 226 / 0.1);
+  border-radius: 1.5rem;
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.55);
+}
+
+.match-over__icon {
+  color: #f5c84c;
+}
+
+.match-over__title {
+  margin: 0;
+  font-size: var(--font-size-xl);
+}
+
+.match-over__reason {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: rgb(244 239 226 / 0.75);
+}
+
+.match-over__score {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-over__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}

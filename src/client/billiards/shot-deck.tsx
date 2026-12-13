@@ -40,6 +40,7 @@ function strikeAction(
   canShoot: boolean,
 ): { key: MessageKey; action: 'strike' | 'seat' | null } {
   if (canShoot) return { key: 'billiards.strike', action: 'strike' };
+  if (sim.rules?.winner != null) return { key: 'billiards.deck.gameOver', action: null };
   if (sim.phase !== 'idle') return { key: 'billiards.deck.rolling', action: null };
   // This tab may shoot but the cue ball is off the cloth (lab: in the tray;
   // game: ball in hand) — it has to be placed first.
