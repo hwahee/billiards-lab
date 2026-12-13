@@ -240,15 +240,80 @@ describe('game commands', () => {
     ).toBe('running');
   });
 
-  test('the turn passes when the shot comes to rest', () => {
-    const struck = at(seated(), { type: 'strike', playerId: 'player-one', shot: SHOT });
+  /** A shot from white's spot straight into the left cushion: it touches no ball. */
+  const MISS = { speed: 0.6, directionRad: Math.PI, topspin: 0, sidespin: 0 };
+  const rest = (record: BilliardsRoomRecord) => materialize(record, restAtMs(record)! + 1);
+
+  test('a shot that touches nothing costs the turn (and a point, if there is one)', () => {
+    const struck = at(seated(), { type: 'strike', playerId: 'player-one', shot: MISS });
     expect(materialize(struck, T0 + 100).match!.activeSeat).toBe(1);
-    const rested = materialize(struck, restAtMs(struck)! + 1);
+    const rested = rest(struck);
     expect(rested.timeline.phase).toBe('idle');
-    expect(rested.match!.activeSeat).toBe(2);
+    expect(rested.shot).toBeNull();
+    expect(rested.match).toMatchObject({
+      activeSeat: 2,
+      scores: { 1: 0, 2: 0 },
+      lastShot: { seat: 1, call: 'carom.foulNoContact', points: -1 },
+    });
     expect(() => at(rested, { type: 'strike', playerId: 'player-one', shot: SHOT })).toThrow(
       ForbiddenError,
     );
+    expect(toSnapshot(rested)).not.toHaveProperty('shot');
+  });
+
+  test('in 4-ball, seat 2 strikes the yellow ball and white stays put', () => {
+    const second = rest(at(seated(), { type: 'strike', playerId: 'player-one', shot: MISS }));
+    const ball = (record: BilliardsRoomRecord, id: string) =>
+      record.table.game.balls.find((b) => b.id === id)!;
+    const struck = at(second, { type: 'strike', playerId: 'player-two', shot: MISS });
+    expect(ball(struck, 'yellow').velocity.x).toBeLessThan(0);
+    expect(ball(struck, 'white')).toEqual(ball(second, 'white'));
+    expect(struck.shot).toMatchObject({ seat: 2, cueBallId: 'yellow' });
+  });
+
+  /** Seat 1 strikes, and the shot is made to have touched both reds. */
+  const scoring = (record: BilliardsRoomRecord) => {
+    const struck = at(record, { type: 'strike', playerId: 'player-one', shot: MISS });
+    struck.shot = { ...struck.shot!, firstContact: 'redA', contacts: ['redA', 'redB'] };
+    return rest(struck);
+  };
+
+  test('a point keeps the table', () => {
+    const rested = scoring(seated());
+    expect(rested.match).toMatchObject({ activeSeat: 1, scores: { 1: 1, 2: 0 } });
+    expect(rested.match!.lastShot?.call).toBe('carom.score');
+  });
+
+  test('the target score ends the game; then only a rematch moves it on', () => {
+    const near = seated();
+    near.match!.scores = { 1: 9, 2: 3 };
+    const over = scoring(near);
+    expect(over.match).toMatchObject({ winner: 1, lastShot: { call: 'win.target' } });
+    const ignored = at(over, { type: 'strike', playerId: 'player-one', shot: MISS });
+    expect(ignored.timeline.phase).toBe('idle');
+
+    expect(() => at(over, { type: 'rematch', playerId: 'stranger1' })).toThrow(ForbiddenError);
+    const again = at(over, { type: 'rematch', playerId: 'player-two' });
+    expect(again.generation).toBe(over.generation + 1);
+    expect(again.match).toMatchObject({
+      players: over.match!.players,
+      startingSeat: 2,
+      activeSeat: 2,
+      scores: { 1: 0, 2: 0 },
+      winner: null,
+      lastShot: null,
+    });
+    // A rematch before the game is over does nothing.
+    expect(at(seated(), { type: 'rematch', playerId: 'player-one' }).generation).toBe(0);
+  });
+
+  test('a room stored before the rules gets a fresh scoring state', () => {
+    const old = seated();
+    old.match = { players: old.match!.players, activeSeat: 2, ballInHand: false } as never;
+    delete (old as Partial<BilliardsRoomRecord>).shot;
+    const upgraded = materialize(old, T0);
+    expect(upgraded.match).toMatchObject({ activeSeat: 2, scores: { 1: 0, 2: 0 }, winner: null });
+    expect(upgraded.shot).toBeNull();
   });
 
   test('a potted cue ball gives the next player ball in hand, until they strike', () => {
@@ -279,7 +344,11 @@ describe('game commands', () => {
     });
     record = materialize(record, restAtMs(record)! + 1);
     expect(record.table.game.balls.find((b) => b.id === 'cue')!.potted).toBe(true);
-    expect(record.match).toMatchObject({ activeSeat: 2, ballInHand: true });
+    expect(record.match).toMatchObject({
+      activeSeat: 2,
+      ballInHand: true,
+      lastShot: { call: 'pool.foulScratch' },
+    });
 
     // Only the player whose turn it now is may place it — as often as they like.
     expect(() =>
@@ -300,7 +369,13 @@ describe('game commands', () => {
   test('games keep their fixed settings', () => {
     const record = game();
     expect(record.settings).toEqual({ variant: 'carom', params: DEFAULT_PARAMS, simSpeed: 1 });
-    expect(record.match).toEqual({ players: [], activeSeat: 1, ballInHand: false });
+    expect(record.match).toMatchObject({
+      players: [],
+      activeSeat: 1,
+      ballInHand: false,
+      startingSeat: 1,
+      winner: null,
+    });
   });
 });
 

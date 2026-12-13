@@ -19,9 +19,11 @@
  */
 import {
   advanceUntilRest,
+  cueBallIdFor,
   GAME_PRESETS,
   placeBall,
   settleBallIntoTray,
+  spotBall,
   strikeBall,
   type BilliardsVariant,
 } from '@shared/billiards/game-state';
@@ -35,6 +37,14 @@ import type {
   RoomKind,
   RoomPhase,
 } from '@shared/billiards/room';
+import {
+  foldShotEvents,
+  initialMatchRules,
+  judgeShot,
+  otherSeat,
+  startShotLog,
+  type ShotLog,
+} from '@shared/billiards/rules';
 import { createTableState, type TableState } from '@shared/billiards/table-state';
 
 import { ForbiddenError } from '../../lib/errors';
@@ -64,6 +74,12 @@ export interface BilliardsRoomRecord {
   generation: number;
   /** Game rooms only. */
   match: BilliardsMatch | null;
+  /**
+   * The shot in flight, as far as the rules care (game rooms): collisions
+   * are folded in as the room is materialized, and it is judged when the
+   * shot comes to rest. Server-only; never in a snapshot.
+   */
+  shot: ShotLog | null;
 }
 
 /** One UI "step" while paused: 1/60 s of simulation. */
@@ -94,29 +110,58 @@ export function createRoomRecord(input: {
     table: createTableState(input.variant),
     timeline: { phase: 'idle', anchorAtMs: input.nowMs, anchorAccumulatorS: 0 },
     generation: 0,
-    match: input.kind === 'game' ? { players: [], activeSeat: 1, ballInHand: false } : null,
+    match: input.kind === 'game' ? newMatch([], 1) : null,
+    shot: null,
   };
+}
+
+function newMatch(players: BilliardsMatch['players'], startingSeat: 1 | 2): BilliardsMatch {
+  return {
+    players,
+    activeSeat: startingSeat,
+    ballInHand: false,
+    ...initialMatchRules(startingSeat),
+  };
+}
+
+/** Records stored before the rules existed get a fresh scoring state. */
+function upgrade(record: BilliardsRoomRecord): void {
+  if (record.match && record.match.scores === undefined) {
+    const { players, activeSeat, ballInHand } = record.match;
+    record.match = { ...newMatch(players, activeSeat), ballInHand };
+  }
+  record.shot ??= null;
 }
 
 function tableOf(record: BilliardsRoomRecord) {
   return GAME_PRESETS[record.settings.variant].table;
 }
 
+/** The ball the active seat strikes (a lab: seat 1's). */
 function cueBallOf(record: BilliardsRoomRecord) {
-  const cueBallId = GAME_PRESETS[record.settings.variant].cueBallId;
+  const cueBallId = cueBallIdFor(record.settings.variant, record.match?.activeSeat ?? null);
   return record.table.game.balls.find((b) => b.id === cueBallId);
 }
 
 /**
- * The shot just came to rest: go idle and, in a game, pass the turn — with
- * the cue ball in hand for the next player if it ended up potted.
+ * The shot just came to rest: go idle and, in a game, judge it — the rules
+ * decide the score, who shoots next, ball in hand and whether it is over.
  */
 function endShot(record: BilliardsRoomRecord, nowMs: number): void {
   record.timeline = { phase: 'idle', anchorAtMs: nowMs, anchorAccumulatorS: 0 };
-  if (record.match) {
-    record.match.activeSeat = record.match.activeSeat === 1 ? 2 : 1;
-    record.match.ballInHand = cueBallOf(record)?.potted === true;
-  }
+  const { match, shot } = record;
+  record.shot = null;
+  if (!match || !shot) return;
+  const { variant, params } = record.settings;
+  const game = record.table.game;
+  const judgement = judgeShot(variant, match, shot, {
+    pottedAfter: new Set(game.balls.filter((b) => b.potted).map((b) => b.id)),
+    opponentBallId: cueBallIdFor(variant, otherSeat(shot.seat)),
+  });
+  if (judgement.spotEight) spotBall(game, params, '8');
+  Object.assign(match, judgement.rules);
+  match.activeSeat = judgement.keepTurn ? shot.seat : otherSeat(shot.seat);
+  match.ballInHand = judgement.ballInHand;
 }
 
 /**
@@ -126,6 +171,7 @@ function endShot(record: BilliardsRoomRecord, nowMs: number): void {
  */
 export function materialize(record: BilliardsRoomRecord, nowMs: number): BilliardsRoomRecord {
   const next = structuredClone(record);
+  upgrade(next);
   const { timeline } = next;
   if (timeline.phase !== 'running') return next;
 
@@ -136,7 +182,12 @@ export function materialize(record: BilliardsRoomRecord, nowMs: number): Billiar
   const result =
     steps > 0
       ? advanceUntilRest(next.table.game, tableOf(next), next.settings.params, steps)
-      : { rested: false };
+      : { rested: false, logged: [] };
+  if (next.shot)
+    foldShotEvents(
+      next.shot,
+      result.logged.map((entry) => entry.event),
+    );
 
   if (result.rested) {
     endShot(next, nowMs);
@@ -169,6 +220,7 @@ function strikeCue(
   if (!cue || cue.potted) return; // must be placed back onto the table first
   strikeBall(record.table.game, cue.id, shot);
   record.timeline = { phase: 'running', anchorAtMs: nowMs, anchorAccumulatorS: 0 };
+  if (record.match) record.shot = startShotLog(record.match.activeSeat, cue.id);
 }
 
 function replaceGame(record: BilliardsRoomRecord, variant: BilliardsVariant, nowMs: number): void {
@@ -218,7 +270,7 @@ export function applyLabCommand(
           tableOf(record),
           record.settings.params,
           PAUSE_STEP_STEPS,
-        );
+        ); // labs keep no shot log: no rules there
         if (rested) endShot(record, nowMs);
       }
       break;
@@ -243,7 +295,9 @@ export function applyLabCommand(
 /**
  * Applies a game command to a record already materialized at `nowMs`
  * (mutates it). A strike out of turn — or before both seats are taken —
- * throws ForbiddenError (403); other illegal commands are no-ops.
+ * throws ForbiddenError (403), as does a rematch by someone not seated;
+ * other illegal commands (anything but a rematch once the game is over)
+ * are no-ops.
  */
 export function applyGameCommand(
   record: BilliardsRoomRecord,
@@ -258,13 +312,16 @@ export function applyGameCommand(
       throw new ForbiddenError('not this player’s turn');
     }
   };
+  const over = match.winner !== null;
   switch (command.type) {
     case 'strike':
+      if (over) break;
       assertTurn(command.playerId);
       strikeCue(record, command.shot, nowMs);
       if (record.timeline.phase === 'running') match.ballInHand = false;
       break;
     case 'placeCueBall': {
+      if (over) break;
       assertTurn(command.playerId);
       const cue = cueBallOf(record);
       if (match.ballInHand && record.timeline.phase === 'idle' && cue) {
@@ -291,6 +348,17 @@ export function applyGameCommand(
     case 'leave':
       match.players = match.players.filter((p) => p.playerId !== command.playerId);
       break;
+    case 'rematch': {
+      if (!match.players.some((p) => p.playerId === command.playerId)) {
+        throw new ForbiddenError('only a seated player can start the next game');
+      }
+      if (!over || record.timeline.phase !== 'idle') break;
+      record.table = createTableState(record.settings.variant);
+      record.generation += 1;
+      record.shot = null;
+      record.match = newMatch(match.players, otherSeat(match.startingSeat));
+      break;
+    }
     case 'settleIntoTray':
       settleBallIntoTray(record.table.game, tableOf(record), command.ballId);
       break;
