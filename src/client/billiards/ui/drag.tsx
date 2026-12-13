@@ -1,10 +1,9 @@
 /**
  * Drag ownership for everything in the 3D view.
  *
- * Several things in the scene want the pointer: dragging a ball to a new
- * spot, and whatever the active aim scheme puts on the table. They must not
- * fight each other, and while any of them holds the pointer the camera
- * controls have to stand down — otherwise a drag also orbits the view.
+ * Dragging a ball to a new spot wants the pointer, and while it holds it
+ * the camera controls have to stand down — otherwise a drag also orbits the
+ * view.
  *
  * So ownership is explicit and singular: a widget claims the drag by name,
  * everyone can see whether anything is being dragged, and releasing is
@@ -12,15 +11,7 @@
  * where the pointer comes up outside the canvas and no local handler ever
  * fires.
  */
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ThreeEvent } from '@react-three/fiber';
 
 export interface DragScope {
@@ -30,12 +21,9 @@ export interface DragScope {
   release: (id: string) => void;
 }
 
-const DragScopeContext = createContext<DragScope | null>(null);
-
 /**
- * Owns the drag state. Call outside the R3F canvas (so the camera controls
- * can read `owner` too) and pass the result to <DragScopeProvider/> inside
- * it — React context does not cross the canvas boundary by itself.
+ * Owns the drag state. Call it in the component that renders the camera
+ * controls, so they can read `owner` too, and pass the result down.
  */
 export function useDragScope(): DragScope {
   const [owner, setOwner] = useState<string | null>(null);
@@ -61,32 +49,6 @@ export function useDragScope(): DragScope {
     }),
     [owner],
   );
-}
-
-export function DragScopeProvider({ value, children }: { value: DragScope; children: ReactNode }) {
-  return <DragScopeContext.Provider value={value}>{children}</DragScopeContext.Provider>;
-}
-
-export interface DragHandle {
-  /** This widget is the one being dragged. */
-  active: boolean;
-  /** Nothing anywhere is being dragged. */
-  idle: boolean;
-  claim: () => void;
-  release: () => void;
-}
-
-/** Claim/release the shared pointer under a stable name. */
-export function useDragHandle(id: string): DragHandle {
-  const scope = useContext(DragScopeContext);
-  if (!scope) throw new Error('useDragHandle must be used inside <DragScopeProvider>');
-  const { owner, claim, release } = scope;
-  return {
-    active: owner === id,
-    idle: owner === null,
-    claim: useCallback(() => claim(id), [claim, id]),
-    release: useCallback(() => release(id), [release, id]),
-  };
 }
 
 /**

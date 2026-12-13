@@ -68,17 +68,12 @@ export const TESTID = {
     ballState: (id: string) => `billiards.state.${id}`,
     eventLog: 'billiards.event-log',
     turnIndicator: 'billiards.turn-indicator',
-    aimReadout: 'billiards.aim-readout',
-    aimHud: 'billiards.aim-hud',
-    aimHudDial: 'billiards.aim-hud.dial',
-    aimHudPower: 'billiards.aim-hud.power',
-    /** The in-view spin controls (hit-point pad + curve), bottom-left of the view. */
-    spinHud: 'billiards.spin-hud',
-    spinPad: 'billiards.spin-hud.pad',
-    spinCurve: 'billiards.spin-hud.curve',
-    spinReset: 'billiards.spin-hud.reset',
-    /** Where the spin sliders used to be: points to the in-view spin panel. */
-    spinHint: 'billiards.spin-hint',
+    /** The shot deck under the view: spin pad, aim pad (direction + power), strike. */
+    deck: 'billiards.deck',
+    deckAim: 'billiards.deck.aim',
+    deckFine: 'billiards.deck.fine',
+    spinPad: 'billiards.deck.spin-pad',
+    spinReset: 'billiards.deck.spin-reset',
     hudHint: 'billiards.hud.hint',
     seat: (seat: number) => `billiards.seat.${seat}`,
     leaveSeat: 'billiards.seat.leave',

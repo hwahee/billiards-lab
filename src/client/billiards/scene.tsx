@@ -30,21 +30,11 @@ import type { Mesh } from 'three';
 import { isOnFelt, trayFootprint } from '@shared/billiards/game-state';
 import { DEFAULT_PARAMS, type PredictedPath, type TableConfig } from '@shared/billiards/physics';
 
-import { AIM_SCHEMES, activeAimCue, type AimSchemeId } from './aim';
-import { powerColor, speedToPower } from './aim/model';
+import { AimSightline } from './aim/sightline';
 import { ballSpec, PRESETS } from './config';
-import {
-  DragScopeProvider,
-  DragSurface,
-  FacingGroup,
-  makeActionButtonTexture,
-  SceneButton,
-  useDragScope,
-  useOwnedTexture,
-  type DragScope,
-} from './ui';
+import { DragSurface, useDragScope, type DragScope } from './ui';
 import { makeBallTexture, makeNumberedBallTexture } from './textures';
-import type { BilliardsSim } from './use-billiards';
+import { activeAimCue, type BilliardsSim } from './use-billiards';
 
 const BALL_RADIUS = DEFAULT_PARAMS.ballRadius;
 /** Drag-scope name prefix for ball placement, e.g. `ball:white`. */
@@ -185,8 +175,7 @@ function BallMeshes({ sim, scope }: { sim: BilliardsSim; scope: DragScope }) {
   const preset = PRESETS[sim.variant];
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   // Ball drags take the shared pointer under a per-ball name, so the camera
-  // controls and the aim scheme all see one consistent "something is being
-  // dragged" state.
+  // controls see one consistent "something is being dragged" state.
   const draggedBallId = scope.owner?.startsWith(BALL_DRAG_PREFIX)
     ? scope.owner.slice(BALL_DRAG_PREFIX.length)
     : null;
@@ -370,46 +359,17 @@ function PredictionLines({ paths }: { paths: PredictedPath[] }) {
   );
 }
 
-/**
- * The active aim scheme's in-scene half. Which widget appears — or whether
- * there is one at all, for a HUD-only scheme — is entirely the scheme's
- * business; see ./aim for the registry and the contract.
- */
-function Aim({ sim, schemeId }: { sim: BilliardsSim; schemeId: AimSchemeId }) {
+/** The aim on the cloth, whenever a shot can be taken. */
+function Aim({ sim }: { sim: BilliardsSim }) {
   const cue = activeAimCue(sim);
-  const { Scene } = AIM_SCHEMES[schemeId];
-  if (!cue || !Scene) return null;
-  return <Scene cue={cue} shot={sim.shot} onShotChange={sim.setShot} ballRadius={BALL_RADIUS} />;
-}
-
-/**
- * Take the shot without leaving the view. It belongs to the scene rather
- * than to any one aim scheme, so every way of aiming is finished the same
- * way — and it appears under exactly the condition the aim widgets do
- * (`activeAimCue`), so it is never a button that does nothing.
- *
- * Pinned to the cue ball and pinned square-on (`maxAngle = 0`): a target you
- * have to hit is the one thing that should not lean away from you. Its label
- * is passed in, since the locale lives outside the canvas.
- */
-function StrikeButton({ sim, label }: { sim: BilliardsSim; label: string }) {
-  const cue = activeAimCue(sim);
-  const accent = powerColor(speedToPower(sim.shot.speed));
-  const texture = useOwnedTexture(
-    useMemo(() => makeActionButtonTexture({ label, accent }), [label, accent]),
-  );
   if (!cue) return null;
   return (
-    <FacingGroup
-      position={[cue.position.x, BALL_RADIUS, -cue.position.y]}
-      maxAngle={0}
-      responsiveness={16}
-      constantSizeAt={2.4}
-    >
-      <group position={[0, -0.24, 0]}>
-        <SceneButton texture={texture} width={0.17} dragId="strike" onPress={sim.strikeCue} />
-      </group>
-    </FacingGroup>
+    <AimSightline
+      cue={cue}
+      directionDeg={sim.shot.directionDeg}
+      speed={sim.shot.speed}
+      ballRadius={BALL_RADIUS}
+    />
   );
 }
 
@@ -420,20 +380,12 @@ const PORTRAIT_CAMERA: [number, number, number] = [-1.9, 4.1, 0];
 export function BilliardsScene({
   sim,
   prediction,
-  aimScheme,
-  strikeLabel,
 }: {
   sim: BilliardsSim;
   prediction: PredictedPath[] | null;
-  aimScheme: AimSchemeId;
-  /** Text on the in-scene strike button; translated outside the canvas. */
-  strikeLabel: string;
 }) {
   const table = PRESETS[sim.variant].table;
-  // One notion of "something is being dragged", shared by ball placement and
-  // whatever the aim scheme puts on the table — and read here to stand the
-  // camera controls down. Created outside the canvas so OrbitControls can
-  // see it; provided inside, since context does not cross that boundary.
+  // "A ball is being dragged" — read here to stand the camera controls down.
   const dragScope = useDragScope();
   // The opening view only (orbiting takes over from there). A phone held
   // upright sees the table from behind its head end, long axis running up
@@ -458,11 +410,8 @@ export function BilliardsScene({
         shadow-camera-bottom={-2}
       />
       <Table table={table} />
-      <DragScopeProvider value={dragScope}>
-        <BallMeshes sim={sim} scope={dragScope} />
-        <Aim sim={sim} schemeId={aimScheme} />
-        <StrikeButton sim={sim} label={strikeLabel} />
-      </DragScopeProvider>
+      <BallMeshes sim={sim} scope={dragScope} />
+      <Aim sim={sim} />
       {prediction && <PredictionLines paths={prediction} />}
       <OrbitControls
         makeDefault

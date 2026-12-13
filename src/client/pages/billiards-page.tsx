@@ -6,45 +6,43 @@
  * a fixed-step pure function, the "predicted paths" overlay is not an
  * approximation but exactly what the live run will do.
  *
- * A LAB is a page: the table, then every control under it (beside it from
- * 64rem). A fullscreen button on the view puts the view alone on the screen,
- * with the controls a bottom sheet away.
+ * The stage is two parts: the VIEW (the 3D table with the HUD layer over
+ * it) and the SHOT DECK under it — spin, direction, power, Strike — which
+ * a phone held sideways splits into columns either side of the view. Every
+ * other control sits at the top of the view:
  *
- * A GAME is the view and nothing else. The stage always fills the viewport
- * (immersive: above the site header and footer, no page scroll), and every
- * piece of game UI lives in it — in the world (the aim schemes, the in-scene
- * Strike) or on the HUD layer's anchors:
+ *   top-left   back to the lobby and the room's title, then (games) the
+ *              turn — the pill that opens the seats sheet — and any hint
+ *   top-right  the prediction toggle, invite (games), fullscreen, and in a
+ *              fullscreen lab the lab panel
  *
- *   top-left      back to the lobby, the room's title, the cue-potted hint
- *   top-right     invite, native fullscreen (where the browser has it),
- *                 shot settings (a bottom sheet: aim scheme, prediction)
- *   bottom-right  the turn — the button that opens the seats sheet
- *   bottom-left   spin (hit-point pad + curve) while a shot can be taken,
- *                 under the aim HUD when the screen-hud scheme is chosen
+ * A LAB is a page: the stage, then the lab panel under it (beside it from
+ * 64rem). A fullscreen button puts the stage alone on the screen, with the
+ * panel a bottom sheet away.
  *
- * Sheets from ui/overlay sit above the view, so they count as in it. Only a
- * room that cannot be shown (401/403/404) falls back to a plain page.
+ * A GAME is the stage and nothing else: it always fills the viewport
+ * (immersive: above the site header and footer, no page scroll). Sheets
+ * from ui/overlay sit above it, so they count as in it. Only a room that
+ * cannot be shown (401/403/404) falls back to a plain page.
  */
-import { ArrowLeft, Maximize2, Minimize2, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Maximize2, Minimize2, SlidersHorizontal } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useLocation, useParams } from 'react-router';
 
 import type { BilliardsVariant, SimEvent } from '@shared/billiards/game-state';
-import { DEFAULT_PARAMS, type BallState } from '@shared/billiards/physics';
+import type { BallState } from '@shared/billiards/physics';
 import type { RoomKind } from '@shared/billiards/room';
 import type { MessageKey } from '@shared/i18n';
 
 import { authApi } from '../api/endpoints';
-import { AIM_SCHEMES, activeAimCue } from '../billiards/aim';
-import { useAimScheme } from '../billiards/aim/use-aim-scheme';
 import { ballLabel, ballSpec, PRESETS } from '../billiards/config';
 import { BilliardsControls } from '../billiards/controls';
 import { SeatPicker, TurnButton } from '../billiards/game-status';
 import { BilliardsScene } from '../billiards/scene';
 import { ShareRoomButton } from '../billiards/share-room-button';
-import { SpinHud } from '../billiards/spin/spin-hud';
+import { ShotDeck } from '../billiards/shot-deck';
 import { HudLayer, HudPanel } from '../billiards/ui';
-import { useBilliardsSim, type RoomLoadState } from '../billiards/use-billiards';
+import { activeAimCue, useBilliardsSim, type RoomLoadState } from '../billiards/use-billiards';
 import { usePredictedPaths } from '../billiards/use-predicted-paths';
 import { useStageFullscreen, type StageFullscreen } from '../billiards/use-stage-fullscreen';
 import { useI18n } from '../i18n/locale-context';
@@ -52,7 +50,7 @@ import { TESTID } from '../testing/testids';
 import { useTheme } from '../theme/theme-context';
 import { Alert } from '../ui/alert';
 import { Button } from '../ui/button';
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- live state: the seats and the shot controls keep re-rendering from the room while their sheet is open
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- live state: the seats and the lab panel keep re-rendering from the room while their sheet is open
 import { BottomSheet } from '../ui/overlay/declarative';
 import { Spinner } from '../ui/spinner';
 
@@ -199,15 +197,37 @@ function FullscreenButton({ fullscreen }: { fullscreen: StageFullscreen }) {
   );
 }
 
+/** Shows or hides the predicted paths; pressed while they are shown. */
+function PredictionToggle({
+  shown,
+  onChange,
+}: {
+  shown: boolean;
+  onChange: (shown: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const label = t('billiards.showPrediction');
+  return (
+    <Button
+      variant="secondary"
+      testId={TESTID.billiards.showPrediction}
+      onClick={() => onChange(!shown)}
+      aria-pressed={shown}
+      aria-label={label}
+      title={label}
+    >
+      {shown ? <Eye aria-hidden size="1.25em" /> : <EyeOff aria-hidden size="1.25em" />}
+    </Button>
+  );
+}
+
 type Sheet = 'seats' | 'controls' | null;
 
 function BilliardsRoom({ kind, roomId }: { kind: RoomKind; roomId: string }) {
   const { t } = useI18n();
   const sim = useBilliardsSim({ roomId, kind });
   const [showPrediction, setShowPrediction] = useState(true);
-  const [aimScheme, setAimScheme] = useAimScheme();
   const [sheet, setSheet] = useState<Sheet>(null);
-  const AimOverlay = AIM_SCHEMES[aimScheme].Overlay;
   const aimCue = activeAimCue(sim);
   const preset = PRESETS[sim.variant];
   const isGame = kind === 'game';
@@ -246,15 +266,7 @@ function BilliardsRoom({ kind, roomId }: { kind: RoomKind; roomId: string }) {
     ? t('billiards.room.gameTitle', { variant: t(SHORT_VARIANT_LABEL[sim.variant]) })
     : t('billiards.title');
 
-  const controls = (
-    <BilliardsControls
-      sim={sim}
-      showPrediction={showPrediction}
-      onShowPredictionChange={setShowPrediction}
-      aimScheme={aimScheme}
-      onAimSchemeChange={setAimScheme}
-    />
-  );
+  const controls = <BilliardsControls sim={sim} />;
   const closeSheet = () => setSheet(null);
 
   if (!ready) {
@@ -303,84 +315,63 @@ function BilliardsRoom({ kind, roomId }: { kind: RoomKind; roomId: string }) {
       }
       data-testid={TESTID.billiards.canvas}
     >
-      <BilliardsScene
-        sim={sim}
-        prediction={prediction}
-        aimScheme={aimScheme}
-        strikeLabel={t('billiards.strike')}
-      />
-      {/* Screen-space widgets over the 3D view. The layer owns the
-          geography; each widget just names an anchor, so they coexist
-          without knowing about each other. */}
-      <HudLayer>
-        {AimOverlay && aimCue && (
-          <AimOverlay
-            cue={aimCue}
-            shot={sim.shot}
-            onShotChange={sim.setShot}
-            ballRadius={DEFAULT_PARAMS.ballRadius}
-          />
-        )}
-        {aimCue && <SpinHud shot={sim.shot} onShotChange={sim.setShot} />}
-        {isGame && (
-          <HudPanel anchor="top-left" className="hud-room-bar">
-            <Button
-              variant="secondary"
-              to="/billiards"
-              testId={TESTID.billiards.lobbyLink}
-              aria-label={t('billiards.room.backToLobby')}
-              title={t('billiards.room.backToLobby')}
-            >
-              <ArrowLeft aria-hidden size="1.25em" />
-            </Button>
-            <h2 className="hud-room-bar__title">{title}</h2>
-          </HudPanel>
-        )}
-        {sim.canPlaceBalls && sim.phase === 'idle' && (
-          <HudPanel anchor="top-left" testId={TESTID.billiards.hudHint} className="hud-hint">
-            {t('billiards.dragHint')}
-          </HudPanel>
-        )}
-        {isGame && sim.phase === 'idle' && sim.ballInHand && (
-          <HudPanel anchor="top-left" testId={TESTID.billiards.hudHint} className="hud-hint">
-            {sim.isMyTurn ? t('billiards.ballInHandHint') : t('billiards.ballInHandOpponentHint')}
-          </HudPanel>
-        )}
-        <HudPanel anchor="top-right" className="hud-toolbar">
-          {isGame && <ShareRoomButton iconOnly />}
-          {(!isGame || fullscreen.nativeAvailable) && <FullscreenButton fullscreen={fullscreen} />}
+      <div className="billiards-view">
+        <BilliardsScene sim={sim} prediction={prediction} />
+        {/* Screen-space widgets over the 3D view. The layer owns the
+            geography; each widget just names an anchor, so they coexist
+            without knowing about each other. */}
+        <HudLayer>
           {isGame && (
-            <Button
-              variant="secondary"
-              testId={TESTID.billiards.controlsButton}
-              onClick={() => setSheet('controls')}
-              aria-haspopup="dialog"
-              aria-label={t('billiards.hud.shotSettings')}
-              title={t('billiards.hud.shotSettings')}
-            >
-              <SlidersHorizontal aria-hidden size="1.25em" />
-            </Button>
+            <HudPanel anchor="top-left" className="hud-room-bar">
+              <Button
+                variant="secondary"
+                to="/billiards"
+                testId={TESTID.billiards.lobbyLink}
+                aria-label={t('billiards.room.backToLobby')}
+                title={t('billiards.room.backToLobby')}
+              >
+                <ArrowLeft aria-hidden size="1.25em" />
+              </Button>
+              <h2 className="hud-room-bar__title">{title}</h2>
+            </HudPanel>
           )}
-        </HudPanel>
-        {isGame && (
-          <HudPanel anchor="bottom-right">
-            <TurnButton sim={sim} onOpen={() => setSheet('seats')} />
+          {isGame && (
+            <HudPanel anchor="top-left">
+              <TurnButton sim={sim} onOpen={() => setSheet('seats')} />
+            </HudPanel>
+          )}
+          {sim.canPlaceBalls && sim.phase === 'idle' && (
+            <HudPanel anchor="top-left" testId={TESTID.billiards.hudHint} className="hud-hint">
+              {t('billiards.dragHint')}
+            </HudPanel>
+          )}
+          {isGame && sim.phase === 'idle' && sim.ballInHand && (
+            <HudPanel anchor="top-left" testId={TESTID.billiards.hudHint} className="hud-hint">
+              {sim.isMyTurn ? t('billiards.ballInHandHint') : t('billiards.ballInHandOpponentHint')}
+            </HudPanel>
+          )}
+          <HudPanel anchor="top-right" className="hud-toolbar">
+            <PredictionToggle shown={showPrediction} onChange={setShowPrediction} />
+            {isGame && <ShareRoomButton iconOnly />}
+            {(!isGame || fullscreen.nativeAvailable) && (
+              <FullscreenButton fullscreen={fullscreen} />
+            )}
+            {!isGame && fullscreen.active && (
+              <Button
+                variant="secondary"
+                testId={TESTID.billiards.controlsButton}
+                onClick={() => setSheet('controls')}
+                aria-haspopup="dialog"
+                aria-label={t('billiards.hud.controls')}
+                title={t('billiards.hud.controls')}
+              >
+                <SlidersHorizontal aria-hidden size="1.25em" />
+              </Button>
+            )}
           </HudPanel>
-        )}
-        {!isGame && fullscreen.active && (
-          <HudPanel anchor="bottom-right" className="hud-toolbar">
-            <Button
-              variant="secondary"
-              testId={TESTID.billiards.controlsButton}
-              onClick={() => setSheet('controls')}
-              aria-haspopup="dialog"
-            >
-              <SlidersHorizontal aria-hidden size="1.1em" />
-              {t('billiards.hud.controls')}
-            </Button>
-          </HudPanel>
-        )}
-      </HudLayer>
+        </HudLayer>
+      </div>
+      <ShotDeck sim={sim} onPickSeat={() => setSheet('seats')} />
     </div>
   );
 
@@ -444,13 +435,13 @@ function BilliardsRoom({ kind, roomId }: { kind: RoomKind; roomId: string }) {
           <SeatPicker sim={sim} onDone={closeSheet} />
         </BottomSheet>
       )}
-      {(isGame || fullscreen.active) && (
+      {!isGame && fullscreen.active && (
         <BottomSheet
           open={sheet === 'controls'}
           onClose={closeSheet}
-          title={isGame ? t('billiards.hud.shotSettings') : t('billiards.hud.controls')}
+          title={t('billiards.hud.controls')}
           testId={TESTID.billiards.controlsSheet}
-          snapPoint={isGame ? 'content' : 'full'}
+          snapPoint="full"
         >
           {controls}
         </BottomSheet>

@@ -1,24 +1,20 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+  aimZone,
   clamp01,
-  distanceToPower,
+  dragPower,
   MAX_SPEED,
   MIN_SPEED,
   normaliseDeg,
-  offsetFromCue,
   powerColor,
   powerToSpeed,
+  screenBearingDeg,
   speedToPower,
+  trackWheelTurn,
+  turnDeg,
+  WHEEL_TURN_START,
 } from './model';
-
-const cue = {
-  id: 'cue',
-  position: { x: 0.2, y: -0.4 },
-  velocity: { x: 0, y: 0 },
-  spin: { x: 0, y: 0, z: 0 },
-  orientation: { x: 0, y: 0, z: 0, w: 1 },
-};
 
 describe('power ↔ speed', () => {
   test('round-trips across the usable range', () => {
@@ -60,32 +56,53 @@ describe('normaliseDeg', () => {
   });
 });
 
-describe('offsetFromCue', () => {
-  test('maps a scene hit onto the table plane relative to the cue ball', () => {
-    // Scene z is the negated table y, so this hit is straight ahead (+x).
-    const result = offsetFromCue(cue, { x: 0.5, z: 0.4 });
-    expect(result.dx).toBeCloseTo(0.3, 9);
-    expect(result.dy).toBeCloseTo(0, 9);
-    expect(result.distance).toBeCloseTo(0.3, 9);
-    expect(result.bearingDeg).toBeCloseTo(0, 9);
+describe('screen bearings', () => {
+  test('screen y grows down, bearings grow counter-clockwise', () => {
+    const centre = { x: 50, y: 50 };
+    expect(screenBearingDeg(centre, { x: 90, y: 50 })).toBeCloseTo(0, 9);
+    expect(screenBearingDeg(centre, { x: 50, y: 10 })).toBeCloseTo(90, 9);
+    expect(screenBearingDeg(centre, { x: 50, y: 90 })).toBeCloseTo(-90, 9);
   });
 
-  test('reports the bearing counter-clockwise from +x', () => {
-    const result = offsetFromCue(cue, { x: 0.2, z: 0.15 });
-    expect(result.bearingDeg).toBeCloseTo(90, 9);
-    expect(result.distance).toBeCloseTo(0.25, 9);
+  test('turns take the short way across ±180°', () => {
+    expect(turnDeg(170, -170)).toBeCloseTo(20, 9);
+    expect(turnDeg(-170, 170)).toBeCloseTo(-20, 9);
+    expect(turnDeg(10, 40)).toBeCloseTo(30, 9);
   });
 });
 
-describe('distanceToPower', () => {
-  test('is 0 at the inner radius, 1 at the outer, and linear between', () => {
-    expect(distanceToPower(0.1, 0.1, 0.5)).toBeCloseTo(0, 9);
-    expect(distanceToPower(0.3, 0.1, 0.5)).toBeCloseTo(0.5, 9);
-    expect(distanceToPower(0.5, 0.1, 0.5)).toBeCloseTo(1, 9);
+describe('aim pad', () => {
+  const box = { left: 0, top: 0, width: 100, height: 100 };
+
+  test('the outer band is the wheel, the inside is the hub', () => {
+    expect(aimZone(box, { x: 50, y: 50 })).toBe('hub');
+    expect(aimZone(box, { x: 50, y: 25 })).toBe('hub');
+    expect(aimZone(box, { x: 50, y: 15 })).toBe('wheel');
+    expect(aimZone(box, { x: 98, y: 50 })).toBe('wheel');
   });
 
-  test('clamps inside the dead zone and beyond the ring', () => {
-    expect(distanceToPower(0.02, 0.1, 0.5)).toBe(0);
-    expect(distanceToPower(9, 0.1, 0.5)).toBe(1);
+  test('turning the wheel sums the turn, past half a turn and beyond', () => {
+    let turn = trackWheelTurn(WHEEL_TURN_START, box, { x: 90, y: 50 }); // 0°
+    for (const deg of [60, 120, 180, 240, 300, 360, 400]) {
+      const a = (deg * Math.PI) / 180;
+      turn = trackWheelTurn(turn, box, { x: 50 + Math.cos(a) * 40, y: 50 - Math.sin(a) * 40 });
+    }
+    expect(turn.totalDeg).toBeCloseTo(400, 6);
+  });
+
+  test('crossing the centre does not flip the direction', () => {
+    let turn = trackWheelTurn(WHEEL_TURN_START, box, { x: 90, y: 50 });
+    turn = trackWheelTurn(turn, box, { x: 52, y: 50 }); // dead zone
+    expect(turn.last).toBeNull();
+    turn = trackWheelTurn(turn, box, { x: 10, y: 50 }); // opposite side
+    expect(turn.totalDeg).toBe(0);
+  });
+
+  test('dragging the hub up is harder, down is softer, and it clamps', () => {
+    expect(dragPower(0.5, 100, 50, 100)).toBeCloseTo(1, 9);
+    expect(dragPower(0.5, 100, 125, 100)).toBeCloseTo(0.25, 9);
+    expect(dragPower(0.5, 100, 125, 100, 0.25)).toBeCloseTo(0.4375, 9);
+    expect(dragPower(0.9, 100, 0, 100)).toBe(1);
+    expect(dragPower(0.1, 0, 100, 100)).toBe(0);
   });
 });

@@ -1,24 +1,8 @@
 /**
- * The UI substrate the aim schemes are built on: an orientation rule for
- * things that live in the world, a HUD layer for things that live on the
- * screen, panels that work as readouts, control surfaces or buttons, and one
- * shared notion of who is currently dragging.
+ * The UI substrate of the billiards view: one shared notion of who is
+ * dragging in the 3D scene, a HUD layer for things that live on the screen,
+ * and the press-and-drag gesture with fine adjustment the shot deck uses.
  */
-export {
-  DragScopeProvider,
-  DragSurface,
-  useDragHandle,
-  useDragScope,
-  type DragScope,
-} from './drag';
-export { FacingGroup } from './facing';
+export { DragSurface, useDragScope, type DragScope } from './drag';
+export { fineDragClass, FINE_DRAG, useFineDrag } from './fine-drag';
 export { HudLayer, HudPanel } from './hud';
-export { Panel, useOwnedTexture } from './panel';
-export {
-  createPanelCanvas,
-  finishPanelTexture,
-  makeActionButtonTexture,
-  makeReadoutPanelTexture,
-} from './panels';
-export { PANEL_INK_DIM, PANEL_SIZE, panelBar, panelDial, panelFrame, panelText } from './paint';
-export { SceneButton } from './scene-button';
