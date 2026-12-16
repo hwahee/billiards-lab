@@ -11,12 +11,14 @@
  */
 import { LogOut } from 'lucide-react';
 
+import { cueBallIdFor } from '@shared/billiards/game-state';
 import type { PlayerSeat } from '@shared/billiards/room';
 import type { MessageKey } from '@shared/i18n';
 
 import { useI18n } from '../i18n/locale-context';
 import { TESTID } from '../testing/testids';
 import { Button } from '../ui/button';
+import { ballLabel, ballSpec } from './config';
 import type { BilliardsSim } from './use-billiards';
 
 const SEATS: readonly PlayerSeat[] = [1, 2];
@@ -25,6 +27,7 @@ type TurnTone = 'call' | 'neutral' | 'success' | 'warning';
 
 /** One line saying what this tab can do right now. */
 export function turnMessage(sim: BilliardsSim): { key: MessageKey; tone: TurnTone } {
+  if (sim.rules?.winner != null) return { key: 'billiards.turn.over', tone: 'neutral' };
   if (sim.mySeat === null) {
     return sim.players.length < 2
       ? { key: 'billiards.turn.pickSeat', tone: 'call' }
@@ -96,7 +99,30 @@ export function SeatPicker({ sim, onDone }: { sim: BilliardsSim; onDone: () => v
               }}
               data-testid={TESTID.billiards.seat(seat)}
             >
-              <span className="billiards-seat__label">{t('billiards.seat.label', { seat })}</span>
+              <span className="billiards-seat__label">
+                {t('billiards.seat.label', { seat })}
+                {/* In 4-ball every seat has its own ball. */}
+                {sim.variant === 'carom' && (
+                  <span className="billiards-seat__ball">
+                    <span
+                      className="match-board__dot"
+                      style={{ background: ballSpec(cueBallIdFor('carom', seat)).color }}
+                      aria-hidden
+                    />
+                    {ballLabel(t, cueBallIdFor('carom', seat))}
+                  </span>
+                )}
+                {/* In 8-ball, the group once the table is no longer open. */}
+                {sim.variant === 'pool' && sim.rules?.groups[seat] && (
+                  <span className="billiards-seat__ball">
+                    {t(
+                      sim.rules.groups[seat] === 'solids'
+                        ? 'billiards.poolGroup.solids'
+                        : 'billiards.poolGroup.stripes',
+                    )}
+                  </span>
+                )}
+              </span>
               <span className="billiards-seat__state">
                 {mine
                   ? t('billiards.seat.you')

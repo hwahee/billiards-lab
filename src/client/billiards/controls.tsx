@@ -115,8 +115,7 @@ export function BilliardsControls({ sim }: { sim: BilliardsSim }) {
   const { phase, physics, setPhysics } = sim;
   const hasPockets = Boolean(PRESETS[sim.variant].table.pockets);
   const physicsSliders = hasPockets ? [...PHYSICS_SLIDERS, POCKET_SLIDER] : PHYSICS_SLIDERS;
-  const cueBallId = PRESETS[sim.variant].cueBallId;
-  const cueIsPotted = sim.snapshot.find((ball) => ball.id === cueBallId)?.potted ?? false;
+  const cueIsPotted = sim.snapshot.find((ball) => ball.id === sim.cueBallId)?.potted ?? false;
 
   return (
     <div className="billiards-panel">

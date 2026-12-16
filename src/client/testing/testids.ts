@@ -75,6 +75,13 @@ export const TESTID = {
     spinPad: 'billiards.deck.spin-pad',
     spinReset: 'billiards.deck.spin-reset',
     hudHint: 'billiards.hud.hint',
+    /** Game rooms: points / pool groups per seat, the last shot's verdict, the end. */
+    scoreboard: 'billiards.match.scoreboard',
+    scoreSeat: (seat: number) => `billiards.match.seat.${seat}`,
+    shotCall: 'billiards.match.shot-call',
+    gameOver: 'billiards.match.game-over',
+    gameOverLobby: 'billiards.match.game-over.lobby',
+    rematch: 'billiards.match.rematch',
     seat: (seat: number) => `billiards.seat.${seat}`,
     leaveSeat: 'billiards.seat.leave',
     share: 'billiards.room.share',

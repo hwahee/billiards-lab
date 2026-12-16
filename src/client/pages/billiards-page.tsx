@@ -38,6 +38,7 @@ import { authApi } from '../api/endpoints';
 import { ballLabel, ballSpec, PRESETS } from '../billiards/config';
 import { BilliardsControls } from '../billiards/controls';
 import { SeatPicker, TurnButton } from '../billiards/game-status';
+import { GameOver, ScoreBoard, ShotCallLine } from '../billiards/match-board';
 import { BilliardsScene } from '../billiards/scene';
 import { ShareRoomButton } from '../billiards/share-room-button';
 import { ShotDeck } from '../billiards/shot-deck';
@@ -245,7 +246,7 @@ function BilliardsRoom({ kind, roomId }: { kind: RoomKind; roomId: string }) {
     // player's default shot would just be noise over the table.
     enabled: showPrediction && aimCue !== null,
     balls: sim.snapshot,
-    cueBallId: preset.cueBallId,
+    cueBallId: sim.cueBallId,
     table: preset.table,
     physics: sim.physics,
     shot: sim.shot,
@@ -340,6 +341,16 @@ function BilliardsRoom({ kind, roomId }: { kind: RoomKind; roomId: string }) {
               <TurnButton sim={sim} onOpen={() => setSheet('seats')} />
             </HudPanel>
           )}
+          {isGame && (
+            <HudPanel anchor="top-left">
+              <ScoreBoard sim={sim} />
+            </HudPanel>
+          )}
+          {isGame && (
+            <HudPanel anchor="top-left">
+              <ShotCallLine sim={sim} />
+            </HudPanel>
+          )}
           {sim.canPlaceBalls && sim.phase === 'idle' && (
             <HudPanel anchor="top-left" testId={TESTID.billiards.hudHint} className="hud-hint">
               {t('billiards.dragHint')}
@@ -370,6 +381,7 @@ function BilliardsRoom({ kind, roomId }: { kind: RoomKind; roomId: string }) {
             )}
           </HudPanel>
         </HudLayer>
+        {isGame && <GameOver sim={sim} />}
       </div>
       <ShotDeck sim={sim} onPickSeat={() => setSheet('seats')} />
     </div>

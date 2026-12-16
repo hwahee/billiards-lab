@@ -31,6 +31,7 @@
 import { s, toValidator, type Infer } from '../validation';
 import type { BilliardsVariant } from './game-state';
 import type { PhysicsParams } from './physics';
+import type { MatchRules } from './rules';
 import type { TableState } from './table-state';
 
 export type RoomKind = 'lab' | 'game';
@@ -45,15 +46,18 @@ export interface BilliardsPlayer {
   seat: PlayerSeat;
 }
 
-/** The turn state of a game room. */
-export interface BilliardsMatch {
+/** The turn and scoring state of a game room (the rules: ./rules). */
+export interface BilliardsMatch extends MatchRules {
   /** Seated players (0–2). Striking needs both seats taken. */
   players: BilliardsPlayer[];
-  /** Whose turn it is; passes to the other seat when a shot comes to rest. */
+  /**
+   * Whose turn it is. When a shot comes to rest the rules decide whether
+   * the shooter plays again or the turn passes.
+   */
   activeSeat: PlayerSeat;
   /**
-   * Ball in hand: the last shot ended with the cue ball potted, so the
-   * active seat's player may place it anywhere on the table (`placeCueBall`)
+   * Ball in hand: the last shot was a foul (pool), so the active seat's
+   * player may place the cue ball anywhere on the table (`placeCueBall`)
    * until they strike.
    */
   ballInHand: boolean;
@@ -186,13 +190,15 @@ export type LabCommand = Infer<typeof labCommandValidator>;
 /**
  * Everything anyone in a game room may do. There is no reset, no settings
  * change, no pause and no free placement (only the cue ball, with ball in
- * hand): the game plays out as created.
+ * hand): the game plays out as created, until someone wins — then a seated
+ * player may start the next one (`rematch`).
  */
 export const gameCommandValidator = toValidator(
   s.discriminatedUnion('type', [
     /**
-     * Strike the cue ball. Only with both seats taken, and only by the
-     * active seat's player — anyone else gets 403 FORBIDDEN.
+     * Strike the active seat's cue ball. Only with both seats taken, and
+     * only by the active seat's player — anyone else gets 403 FORBIDDEN.
+     * A no-op once the game is over.
      */
     s.strictObject({ type: s.literal('strike'), shot: strikeShotSchema, playerId: PLAYER_ID }),
     /** Sit in a free seat. A taken seat, or a caller already seated, is a no-op. */
@@ -210,6 +216,11 @@ export const gameCommandValidator = toValidator(
       x: finite(-5, 5),
       y: finite(-5, 5),
     }),
+    /**
+     * Once the game is over: re-rack and play again, same seats, the other
+     * seat starting. Only a seated player — anyone else gets 403 FORBIDDEN.
+     */
+    s.strictObject({ type: s.literal('rematch'), playerId: PLAYER_ID }),
     settleIntoTraySchema,
   ]),
 );

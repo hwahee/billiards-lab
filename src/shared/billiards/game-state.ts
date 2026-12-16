@@ -28,6 +28,7 @@ import {
   type StrikeInput,
   type TableConfig,
 } from './physics';
+import type { PlayerSeat } from './room';
 
 /** The four carom balls (Korean 4-ball layout). */
 type BilliardsBallId = 'white' | 'yellow' | 'redA' | 'redB';
@@ -95,7 +96,7 @@ export function createPoolGameState(): BilliardsGameState {
   const R = DEFAULT_PARAMS.ballRadius;
   const rowSpacing = R * Math.sqrt(3) * 1.001; // tiny gap avoids exact-touching overlap
   const ballSpacing = 2 * R * 1.001;
-  const footSpotX = POOL_TABLE.width * 0.22;
+  const footSpotX = POOL_FOOT_SPOT_X;
   const headSpotX = -POOL_TABLE.width * 0.28;
 
   const at = (id: string, x: number, y: number): BallState => ({
@@ -127,7 +128,11 @@ export type BilliardsVariant = 'carom' | 'pool';
 export interface GamePreset {
   variant: BilliardsVariant;
   table: TableConfig;
-  cueBallId: string;
+  /**
+   * The ball each seat strikes. In 4-ball every player has their own (white
+   * for seat 1, yellow for seat 2); in pool both share the cue ball.
+   */
+  cueBallIds: Readonly<Record<PlayerSeat, string>>;
   createState: () => BilliardsGameState;
 }
 
@@ -135,16 +140,27 @@ export const GAME_PRESETS: Record<BilliardsVariant, GamePreset> = {
   carom: {
     variant: 'carom',
     table: CAROM_TABLE,
-    cueBallId: 'white',
+    cueBallIds: { 1: 'white', 2: 'yellow' },
     createState: createInitialGameState,
   },
   pool: {
     variant: 'pool',
     table: POOL_TABLE,
-    cueBallId: 'cue',
+    cueBallIds: { 1: 'cue', 2: 'cue' },
     createState: createPoolGameState,
   },
 };
+
+/**
+ * The ball `seat` strikes in `variant`. With no seat (a lab, or nobody's
+ * turn) it is seat 1's ball.
+ */
+export function cueBallIdFor(variant: BilliardsVariant, seat: PlayerSeat | null): string {
+  return GAME_PRESETS[variant].cueBallIds[seat ?? 1];
+}
+
+/** Pool's foot spot, where a ball is put back on the table (the apex of the rack). */
+const POOL_FOOT_SPOT_X = POOL_TABLE.width * 0.22;
 
 /**
  * Pocketed-ball holding tray: one dedicated area just outside a short
@@ -274,6 +290,31 @@ export function settleBallIntoTray(
     .map((b) => b.position);
   ball.position = nextFreeTraySlot(table, occupied);
   return true;
+}
+
+/**
+ * Puts a pool ball back on the table at the foot spot (the 8-ball potted on
+ * the break), at rest. If the spot is taken it goes straight back from it,
+ * towards the foot cushion, to the first free place.
+ */
+export function spotBall(state: BilliardsGameState, params: PhysicsParams, ballId: string): void {
+  const ball = state.balls.find((b) => b.id === ballId);
+  if (!ball) return;
+  const R = params.ballRadius;
+  const free = (x: number) =>
+    !state.balls.some(
+      (other) =>
+        other.id !== ballId &&
+        !other.potted &&
+        Math.hypot(x - other.position.x, other.position.y) < 2 * R,
+    );
+  const limit = POOL_TABLE.width / 2 - R;
+  let x = POOL_FOOT_SPOT_X;
+  while (!free(x) && x + R / 4 <= limit) x += R / 4;
+  ball.position = { x, y: 0 };
+  ball.velocity = { x: 0, y: 0 };
+  ball.spin = { x: 0, y: 0, z: 0 };
+  ball.potted = false;
 }
 
 /** Applies the strike variables to one ball of the state (replaces v and ω). */

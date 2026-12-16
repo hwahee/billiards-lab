@@ -46,7 +46,7 @@ function rack(variant: BilliardsVariant): BallState[] {
 }
 
 function cueOf(variant: BilliardsVariant, balls: BallState[]): BallState {
-  const cue = balls.find((ball) => ball.id === GAME_PRESETS[variant].cueBallId);
+  const cue = balls.find((ball) => ball.id === GAME_PRESETS[variant].cueBallIds[1]);
   if (!cue) throw new Error(`no cue ball in the ${variant} rack`);
   return cue;
 }

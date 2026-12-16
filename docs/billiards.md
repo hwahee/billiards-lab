@@ -22,6 +22,7 @@ played back in 3D. Because the engine is a fixed-timestep pure function, the
 | Serializable game state, presets, placement, tray               | `src/shared/billiards/game-state.ts`                                       |
 | Game-state tests (JSON round-trip, collision log, rack)         | `src/shared/billiards/game-state.test.ts`                                  |
 | Room wire protocol (kinds, snapshots, per-kind commands, lobby) | `src/shared/billiards/room.ts`                                             |
+| Match rules (4-ball, 8-ball shot judgement; pure)               | `src/shared/billiards/rules.ts`                                            |
 | Room-free table state (tagged with the table kind)              | `src/shared/billiards/table-state.ts`                                      |
 | Room timeline (anchored records, materialize, commands)         | `src/server/services/billiards/room-timeline.ts`                           |
 | Shared room store (memory / redis, compare-and-set)             | `src/server/services/billiards/room-store*.ts`                             |
@@ -32,6 +33,7 @@ played back in 3D. Because the engine is a fixed-timestep pure function, the
 | Client room state (commands, local shot replay)                 | `src/client/billiards/use-billiards.ts`                                    |
 | Fullscreen (native, immersive fallback)                         | `src/client/billiards/use-stage-fullscreen.ts`                             |
 | Game HUD (seats/turn, invite)                                   | `src/client/billiards/game-status.tsx`, `share-room-button.tsx`            |
+| Scoreboard, last call, game over                                | `src/client/billiards/match-board.tsx`                                     |
 | Shot deck (spin pad, aim pad, Strike)                           | `src/client/billiards/shot-deck.tsx`                                       |
 | Spin pad and its model (square pad, swerve)                     | `src/client/billiards/spin/`                                               |
 | Aim pad (wheel + hub), sightline, aim model                     | `src/client/billiards/aim/`                                                |
@@ -53,16 +55,17 @@ Every game of billiards runs in a **room**, and a server holds many of them
   holds one — so a layout can later be copied between rooms on the same
   table (JSON export/import is planned, not built). `fitsVariant` refuses a
   layout from the other table;
-- **match** (game rooms only) — the two seats and whose turn it is.
+- **match** (game rooms only) — the two seats, whose turn it is, and the
+  score of the match (see "Match rules" below).
 
 The two kinds differ in what may change after creation:
 
-|                     | lab (`/billiards/lab/:id`)                                                                 | game (`/billiards/game/:id`)                                      |
-| ------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| Who                 | the member who created it, nobody else (guest 401, other member 403); later admins only    | anyone, guests included                                           |
-| Settings            | variant, coefficients, speed: any time                                                     | fixed at creation (variant chosen, default coefficients, speed 1) |
-| Commands            | strike, reset, variant, params, simSpeed, togglePause, stepOnce, placeBall, settleIntoTray | join (a seat), leave, strike, settleIntoTray                      |
-| Listed in the lobby | only to its owner ("my labs")                                                              | to everyone                                                       |
+|                     | lab (`/billiards/lab/:id`)                                                                 | game (`/billiards/game/:id`)                                        |
+| ------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| Who                 | the member who created it, nobody else (guest 401, other member 403); later admins only    | anyone, guests included                                             |
+| Settings            | variant, coefficients, speed: any time                                                     | fixed at creation (variant chosen, default coefficients, speed 1)   |
+| Commands            | strike, reset, variant, params, simSpeed, togglePause, stepOnce, placeBall, settleIntoTray | join (a seat), leave, strike, placeCueBall, settleIntoTray, rematch |
+| Listed in the lobby | only to its owner ("my labs")                                                              | to everyone                                                         |
 
 A command the room's kind does not accept fails validation (400).
 
@@ -157,16 +160,60 @@ proof of identity — guest identity will come from the member server later.
   or an already-seated caller is a no-op. Everyone else watches.
 - Striking needs **both seats taken**, and only the active seat's player may
   strike; anyone else gets **403 FORBIDDEN** and nothing moves.
-- The turn passes to the other seat when the shot comes to rest. There is no
-  re-rack: a game plays out as created; start a new room to play again.
-- **Ball in hand**: if the cue ball is potted when a shot comes to rest, the
-  next player gets ball in hand (`match.ballInHand`). Until they strike, only
+- When the shot comes to rest the server judges it (see "Match rules") and
+  decides whether the same seat shoots again or the turn passes.
+- **Ball in hand** (pool): after a foul the next player gets ball in hand
+  (`match.ballInHand`). Until they strike, only
   they may move the cue ball, anywhere on the table and as often as they like
   (`{type:'placeCueBall',playerId,x,y}`, same placement rules as the lab's
   `placeBall`). Striking clears it. Other balls never move by hand in a game.
 - Leaving (`{type:'leave'}`, sent best-effort on `pagehide` with `keepalive`)
   frees the seat. The identity survives per tab, so a reload can take the
   seat back if it is still free.
+
+### Match rules
+
+The judgement is a pure function, `judgeShot` in `src/shared/billiards/rules.ts`.
+It reads a **shot log**: who struck which ball, what that ball touched first and
+after, whether a ball reached a cushion after the first contact, and what was
+potted. The server keeps the log on the room record (`record.shot`, never in a
+snapshot). It is started by the strike and folded from the collision events of
+every `materialize`, so it survives a shot that runs across instances. Labs keep
+no log and have no rules.
+
+**4-ball (carom).** Seat 1 strikes the white ball, seat 2 the yellow; each is
+the other's "opponent ball".
+
+- The cue ball touches both reds and not the opponent ball: **+1**, and the
+  same player shoots again.
+- It touches the opponent ball, or nothing at all: **−1** (never below 0), and
+  the turn passes.
+- Anything else: no points, the turn passes.
+- The first to 10 points wins.
+
+**8-ball (pool)**, no called shots.
+
+- **Break** (the first shot): the table stays open. An 8 potted on the break is
+  spotted back on the foot spot (pushed toward the foot cushion while that spot
+  is taken) and does not lose. Potting any ball without a scratch keeps the
+  table.
+- **Groups**: on an open table, a legal shot that pots balls of only one group
+  (solids 1–7, stripes 9–15) gives that group to the shooter.
+- A **legal shot** hits the right ball first (on an open table anything but
+  the 8; otherwise your group, or the 8 once your group is cleared), then pots a
+  ball or sends some ball to a cushion, and does not scratch.
+- Potting your own group (any non-8 on an open table) on a legal shot keeps the
+  table. Otherwise the turn passes.
+- **Foul** (scratch, no contact, wrong ball first, no cushion after contact):
+  the turn passes and the opponent gets ball in hand anywhere. Balls potted on
+  a foul stay down.
+- **The 8**: potted on a legal shot after your group was cleared — you win.
+  Potted before that, or on a foul — you lose.
+
+**Game over.** `match.winner` is set and `match.lastShot` says why. Strike and
+`placeCueBall` are then no-ops. A seated player may send `{type:'rematch'}`:
+the table is re-racked, scores and groups reset, `generation` is bumped, the
+seats stay, and the other seat breaks this time.
 
 ## Physics model
 
@@ -222,8 +269,8 @@ three.js axes (`(x, y, z, w) → (x, z, −y, w)`).
 
 ## Presets
 
-- **Carom** (`CAROM_TABLE`, `createInitialGameState`): 4 balls (white cue +
-  yellow + two reds), no pockets.
+- **Carom** (`CAROM_TABLE`, `createInitialGameState`): 4 balls (white and
+  yellow cue balls — one per seat in a game — plus two reds), no pockets.
 - **Pool** (`POOL_TABLE`, `createPoolGameState`): cue ball behind the head
   string plus 15 numbered balls racked in the standard triangle at the foot
   spot — apex is the 1-ball, the 8-ball sits at the centre of the middle
