@@ -64,6 +64,12 @@ export interface BilliardsMatch extends MatchRules {
 }
 
 /** The full authoritative room state, as shipped to clients. */
+/**
+ * In a game, a strike sets the balls moving this long after it is accepted,
+ * so every screen can play the cue's stroke first (labs strike at once).
+ */
+export const STRIKE_WINDUP_MS = 700;
+
 export interface BilliardsRoomSnapshot {
   room: { id: string; kind: RoomKind };
   variant: BilliardsVariant;
@@ -77,6 +83,12 @@ export interface BilliardsRoomSnapshot {
   table: TableState;
   /** Game rooms only; null in a lab. */
   match: BilliardsMatch | null;
+  /**
+   * While running: how long until the balls start moving (the cue's stroke,
+   * {@link STRIKE_WINDUP_MS}), counted from when this snapshot was taken.
+   * 0 once they move, and whenever the room is not running.
+   */
+  windupMs: number;
 }
 
 /** One room as the lobby lists it. */
@@ -243,9 +255,53 @@ export const wsSubscriptionValidator = toValidator(
 );
 export type WsSubscription = Infer<typeof wsSubscriptionValidator>;
 
+/** The shot as it is being lined up (the shot deck's settings), shared live. */
+const AIM = s.strictObject({
+  /** Degrees; 0 = +x, counter-clockwise seen from above. */
+  directionDeg: finite(-720, 720),
+  /** m/s. */
+  speed: finite(0, 10),
+  /** rad/s, as in the strike. */
+  topspin: finite(-500, 500),
+  sidespin: finite(-500, 500),
+});
+export interface BilliardsAim {
+  directionDeg: number;
+  speed: number;
+  topspin: number;
+  sidespin: number;
+}
+
+/**
+ * Inbound `/ws` message: the shooter's aim while lining up a game shot, so
+ * the other screens can follow it. Relayed to the room's followers as a
+ * {@link BilliardsAimMessage}, never stored. The socket must follow the room;
+ * `playerId` is not checked here — receivers only use the aim of the player
+ * whose turn it is (it names a seat, it does not prove who sent it).
+ */
+export const wsAimValidator = toValidator(
+  s.strictObject({
+    type: s.literal('aim'),
+    channel: s.literal('billiards'),
+    roomId: ROOM_ID,
+    playerId: PLAYER_ID,
+    aim: AIM,
+  }),
+);
+export type WsAim = Infer<typeof wsAimValidator>;
+
 /** Outbound `/ws` frame carrying one authoritative room snapshot. */
-export interface BilliardsLiveMessage {
+export interface BilliardsSnapshotMessage {
   channel: 'billiards';
   roomId: string;
   snapshot: BilliardsRoomSnapshot;
 }
+
+/** Outbound `/ws` frame: a player's aim, relayed as it changes (see {@link wsAimValidator}). */
+export interface BilliardsAimMessage {
+  channel: 'billiards';
+  roomId: string;
+  aim: BilliardsAim & { playerId: string };
+}
+
+export type BilliardsLiveMessage = BilliardsSnapshotMessage | BilliardsAimMessage;

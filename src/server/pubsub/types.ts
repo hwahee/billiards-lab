@@ -25,6 +25,8 @@ export const CHANNELS = {
   todosChanged: 'todos.changed',
   /** Emitted on every billiards room update; payload: { roomId, snapshot } (BilliardsRoomUpdate). */
   billiardsUpdated: 'billiards.updated',
+  /** A player's aim while lining up a game shot, relayed live and never stored; payload: BilliardsAimUpdate (app.ts). */
+  billiardsAim: 'billiards.aim',
   /** Emitted after a chat message is stored; payload: ChatMessage. */
   chatMessages: 'chat.messages',
   /** Emitted when a connection joins or leaves a chat room; payload: the change (chat-gateway.ts). */

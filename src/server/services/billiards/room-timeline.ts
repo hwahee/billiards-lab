@@ -28,14 +28,15 @@ import {
   type BilliardsVariant,
 } from '@shared/billiards/game-state';
 import { DEFAULT_PARAMS, SIM_DT, type PhysicsParams } from '@shared/billiards/physics';
-import type {
-  BilliardsMatch,
-  BilliardsRoomSnapshot,
-  BilliardsRoomSummary,
-  GameCommand,
-  LabCommand,
-  RoomKind,
-  RoomPhase,
+import {
+  STRIKE_WINDUP_MS,
+  type BilliardsMatch,
+  type BilliardsRoomSnapshot,
+  type BilliardsRoomSummary,
+  type GameCommand,
+  type LabCommand,
+  type RoomKind,
+  type RoomPhase,
 } from '@shared/billiards/room';
 import {
   foldShotEvents,
@@ -174,6 +175,8 @@ export function materialize(record: BilliardsRoomRecord, nowMs: number): Billiar
   upgrade(next);
   const { timeline } = next;
   if (timeline.phase !== 'running') return next;
+  // A game's strike: the cue is still on its stroke, nothing moves yet.
+  if (nowMs < timeline.anchorAtMs) return next;
 
   const elapsedS = Math.max(0, nowMs - timeline.anchorAtMs) / 1000;
   const owedS = timeline.anchorAccumulatorS + elapsedS * next.settings.simSpeed;
@@ -219,7 +222,9 @@ function strikeCue(
   const cue = cueBallOf(record);
   if (!cue || cue.potted) return; // must be placed back onto the table first
   strikeBall(record.table.game, cue.id, shot);
-  record.timeline = { phase: 'running', anchorAtMs: nowMs, anchorAccumulatorS: 0 };
+  // Games give every screen the cue's stroke before the balls move.
+  const windupMs = record.kind === 'game' ? STRIKE_WINDUP_MS : 0;
+  record.timeline = { phase: 'running', anchorAtMs: nowMs + windupMs, anchorAccumulatorS: 0 };
   if (record.match) record.shot = startShotLog(record.match.activeSeat, cue.id);
 }
 
@@ -366,7 +371,9 @@ export function applyGameCommand(
 }
 
 /** What clients see: the room at the instant `record` was materialized. */
-export function toSnapshot(record: BilliardsRoomRecord): BilliardsRoomSnapshot {
+/** The record as clients see it, taken at `nowMs` (for {@link BilliardsRoomSnapshot.windupMs}). */
+export function toSnapshot(record: BilliardsRoomRecord, nowMs: number): BilliardsRoomSnapshot {
+  const { timeline } = record;
   return structuredClone({
     room: { id: record.id, kind: record.kind },
     variant: record.settings.variant,
@@ -376,6 +383,7 @@ export function toSnapshot(record: BilliardsRoomRecord): BilliardsRoomSnapshot {
     params: record.settings.params,
     table: record.table,
     match: record.match,
+    windupMs: timeline.phase === 'running' ? Math.max(0, timeline.anchorAtMs - nowMs) : 0,
   });
 }
 

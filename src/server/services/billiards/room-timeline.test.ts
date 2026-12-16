@@ -8,7 +8,7 @@ import {
   type BilliardsGameState,
 } from '@shared/billiards/game-state';
 import { CAROM_TABLE, DEFAULT_PARAMS, SIM_DT } from '@shared/billiards/physics';
-import type { LabCommand } from '@shared/billiards/room';
+import { STRIKE_WINDUP_MS, type LabCommand } from '@shared/billiards/room';
 
 import { ForbiddenError } from '../../lib/errors';
 import {
@@ -73,6 +73,7 @@ describe('materialize', () => {
   test('a running room at any instant equals the step-by-step run, bit for bit', () => {
     const struck = labAt(lab(), { type: 'strike', shot: SHOT }, T0);
     expect(struck.timeline.phase).toBe('running');
+    expect(toSnapshot(struck, T0).windupMs).toBe(0); // labs strike at once
     for (const ms of [1, 16, 137, 999]) {
       const reference = struckReference();
       advanceGameState(reference, CAROM_TABLE, DEFAULT_PARAMS, stepsIn(ms));
@@ -240,6 +241,28 @@ describe('game commands', () => {
     ).toBe('running');
   });
 
+  test("a strike plays the cue's stroke first: nothing moves until the windup is over", () => {
+    const struck = at(seated(), { type: 'strike', playerId: 'player-one', shot: SHOT });
+    const white = (record: BilliardsRoomRecord) =>
+      record.table.game.balls.find((b) => b.id === 'white')!;
+    expect(toSnapshot(struck, T0).windupMs).toBe(STRIKE_WINDUP_MS);
+    expect(toSnapshot(struck, T0 + 200).windupMs).toBe(STRIKE_WINDUP_MS - 200);
+
+    // Mid-stroke: struck (it has its speed) but not moved, and the windup is kept.
+    const midStroke = materialize(struck, T0 + STRIKE_WINDUP_MS - 1);
+    expect(midStroke.table.game.simTime).toBe(0);
+    expect(white(midStroke).position).toEqual(white(struck).position);
+    expect(midStroke.timeline.anchorAtMs).toBe(T0 + STRIKE_WINDUP_MS);
+
+    // From then on it runs exactly as a lab shot struck at that instant.
+    const later = materialize(midStroke, T0 + STRIKE_WINDUP_MS + 137);
+    expect(later.table.game.simTime).toBeCloseTo(stepsIn(137) * SIM_DT, 9);
+    expect(toSnapshot(later, T0 + STRIKE_WINDUP_MS + 137).windupMs).toBe(0);
+    expect(restAtMs(struck)! - restAtMs(labAt(lab(), { type: 'strike', shot: SHOT }, T0))!).toBe(
+      STRIKE_WINDUP_MS,
+    );
+  });
+
   /** A shot from white's spot straight into the left cushion: it touches no ball. */
   const MISS = { speed: 0.6, directionRad: Math.PI, topspin: 0, sidespin: 0 };
   const rest = (record: BilliardsRoomRecord) => materialize(record, restAtMs(record)! + 1);
@@ -258,7 +281,7 @@ describe('game commands', () => {
     expect(() => at(rested, { type: 'strike', playerId: 'player-one', shot: SHOT })).toThrow(
       ForbiddenError,
     );
-    expect(toSnapshot(rested)).not.toHaveProperty('shot');
+    expect(toSnapshot(rested, T0)).not.toHaveProperty('shot');
   });
 
   test('in 4-ball, seat 2 strikes the yellow ball and white stays put', () => {
@@ -382,7 +405,8 @@ describe('game commands', () => {
 describe('views', () => {
   test('snapshot and summary', () => {
     const record = seated();
-    const snap = toSnapshot(record);
+    const snap = toSnapshot(record, T0);
+    expect(snap.windupMs).toBe(0);
     expect(snap.room).toEqual({ id: 'bbbbbbbbbb', kind: 'game' });
     expect(snap.table.table).toBe('carom');
     expect(snap.match!.players).toHaveLength(2);
