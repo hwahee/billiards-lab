@@ -356,12 +356,14 @@ Everything a shot needs is on one card under the view, the **shot deck**
   radius) a finger's bearing swings wildly, so it does not turn the wheel.
   There is no angle readout.
 - **Strike** is a small, flat button under the aim pad that says only
-  "Strike"; its bottom edge shows the power colour. When this tab cannot strike it says why — their turn, pick a seat
-  (it then opens the seats sheet), rolling, place the cue ball — and the
-  other controls dim.
+  "Strike"; its bottom edge shows the power colour. When this tab cannot strike it says why — their turn, rolling, place the
+  cue ball, game over — and the other controls dim.
 
 The deck has its own row under the canvas, so it never covers a ball and
-does not move when the turn changes. A phone held sideways (landscape, at
+does not move when the turn changes. It is only for the players: a game's
+spectator (no seat) gets no deck, no prediction toggle and no ball-in-hand
+hint — just the table, the scoreboard and the last call, plus a "pick a seat"
+button at the bottom of the view while a seat is free. A phone held sideways (landscape, at
 most 30rem high) splits it into two columns either side of the view: spin
 under the left thumb, the stroke under the right. A large screen shows the
 same deck, bigger. The rest of the UI is at the top of the view (see the

@@ -232,6 +232,9 @@ function BilliardsRoom({ kind, roomId }: { kind: RoomKind; roomId: string }) {
   const aimCue = activeAimCue(sim);
   const preset = PRESETS[sim.variant];
   const isGame = kind === 'game';
+  // Watching a game: no seat, so nothing to aim or strike with — only the
+  // table, the score and a way to sit down while a seat is free.
+  const spectator = isGame && sim.mySeat === null;
   const ready = sim.load.status === 'ready';
 
   const stageRef = useRef<HTMLDivElement>(null);
@@ -356,13 +359,14 @@ function BilliardsRoom({ kind, roomId }: { kind: RoomKind; roomId: string }) {
               {t('billiards.dragHint')}
             </HudPanel>
           )}
-          {isGame && sim.phase === 'idle' && sim.ballInHand && (
+          {isGame && !spectator && sim.phase === 'idle' && sim.ballInHand && (
             <HudPanel anchor="top-left" testId={TESTID.billiards.hudHint} className="hud-hint">
               {sim.isMyTurn ? t('billiards.ballInHandHint') : t('billiards.ballInHandOpponentHint')}
             </HudPanel>
           )}
           <HudPanel anchor="top-right" className="hud-toolbar">
-            <PredictionToggle shown={showPrediction} onChange={setShowPrediction} />
+            {/* The prediction is only ever drawn for the shooter. */}
+            {!spectator && <PredictionToggle shown={showPrediction} onChange={setShowPrediction} />}
             {isGame && <ShareRoomButton iconOnly />}
             {(!isGame || fullscreen.nativeAvailable) && (
               <FullscreenButton fullscreen={fullscreen} />
@@ -380,10 +384,22 @@ function BilliardsRoom({ kind, roomId }: { kind: RoomKind; roomId: string }) {
               </Button>
             )}
           </HudPanel>
+          {spectator && sim.players.length < 2 && (
+            <HudPanel anchor="bottom-center">
+              <Button
+                variant="primary"
+                onClick={() => setSheet('seats')}
+                aria-haspopup="dialog"
+                testId={TESTID.billiards.takeSeat}
+              >
+                {t('billiards.turn.pickSeat')}
+              </Button>
+            </HudPanel>
+          )}
         </HudLayer>
         {isGame && <GameOver sim={sim} />}
       </div>
-      <ShotDeck sim={sim} onPickSeat={() => setSheet('seats')} />
+      {!spectator && <ShotDeck sim={sim} />}
     </div>
   );
 

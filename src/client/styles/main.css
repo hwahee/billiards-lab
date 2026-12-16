@@ -2238,13 +2238,6 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
   cursor: default;
 }
 
-.shot-deck__strike--call {
-  font-size: 0.75rem;
-  color: #0b1a3a;
-  background: radial-gradient(circle at 35% 30%, #b9cfff, #7aa0f0 75%);
-  box-shadow: 0 6px 14px rgb(0 0 0 / 0.35);
-}
-
 /* A phone held sideways: the deck splits — spin under the left thumb,
    the stroke under the right — with the view between them. */
 @media (orientation: landscape) and (max-height: 30rem) {
@@ -2292,8 +2285,7 @@ dialog.overlay[data-variant='sidebar'] .overlay__panel {
     font-size: 1.125rem;
   }
 
-  .shot-deck__strike--wait,
-  .shot-deck__strike--call {
+  .shot-deck__strike--wait {
     font-size: 0.9375rem;
   }
 }

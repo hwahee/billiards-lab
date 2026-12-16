@@ -16,7 +16,9 @@
  * The deck sits in its own row under the canvas (in its own columns either
  * side of it on a phone held sideways), so it never covers a ball, and it
  * stays put whoever's turn it is — the controls dim and Strike says why it
- * can't strike (their turn, pick a seat, the ball is rolling).
+ * can't strike (their turn, the ball is rolling, the game is over). It is for
+ * whoever may shoot in this room: a game's spectators get none (the page
+ * leaves it out).
  *
  * Both pads work the same way (see ui/fine-drag): press and drag to set,
  * hold still first and drag to fine-adjust — the "fine" chip shows
@@ -38,18 +40,17 @@ import { activeAimCue, type BilliardsSim } from './use-billiards';
 function strikeAction(
   sim: BilliardsSim,
   canShoot: boolean,
-): { key: MessageKey; action: 'strike' | 'seat' | null } {
+): { key: MessageKey; action: 'strike' | null } {
   if (canShoot) return { key: 'billiards.strike', action: 'strike' };
   if (sim.rules?.winner != null) return { key: 'billiards.deck.gameOver', action: null };
   if (sim.phase !== 'idle') return { key: 'billiards.deck.rolling', action: null };
   // This tab may shoot but the cue ball is off the cloth (lab: in the tray;
   // game: ball in hand) — it has to be placed first.
   if (sim.isMyTurn) return { key: 'billiards.deck.placeCue', action: null };
-  const turn = turnMessage(sim);
-  return { key: turn.key, action: turn.tone === 'call' ? 'seat' : null };
+  return { key: turnMessage(sim).key, action: null };
 }
 
-export function ShotDeck({ sim, onPickSeat }: { sim: BilliardsSim; onPickSeat: () => void }) {
+export function ShotDeck({ sim }: { sim: BilliardsSim }) {
   const { t } = useI18n();
   const [fine, setFine] = useState(false);
   const { shot, setShot } = sim;
@@ -91,13 +92,10 @@ export function ShotDeck({ sim, onPickSeat }: { sim: BilliardsSim; onPickSeat: (
             className={
               strike.action === 'strike'
                 ? 'shot-deck__strike'
-                : strike.action === 'seat'
-                  ? 'shot-deck__strike shot-deck__strike--call'
-                  : 'shot-deck__strike shot-deck__strike--wait'
+                : 'shot-deck__strike shot-deck__strike--wait'
             }
             disabled={strike.action === null}
-            onClick={strike.action === 'seat' ? onPickSeat : sim.strikeCue}
-            aria-haspopup={strike.action === 'seat' ? 'dialog' : undefined}
+            onClick={sim.strikeCue}
             data-testid={TESTID.billiards.strike}
           >
             {t(strike.key)}
