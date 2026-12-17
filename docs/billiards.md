@@ -434,8 +434,8 @@ camera controls stand down. `ui/drag.tsx` makes that explicit — a drag is
 claimed by name, the scene reads whether anything is claimed to toggle
 `OrbitControls`, and a release anywhere (even off the canvas) ends it. On
 the cloth the aim is shown as a sightline from the cue ball
-(`aim/sightline.tsx`), feedback only. In a game the cue is drawn behind the
-cue ball too (`aim/cue-stick.tsx`), on every screen: it follows the live aim
+(`aim/sightline.tsx`), feedback only. In a game a short plain stick — the cue —
+is drawn behind the cue ball too (`aim/cue-stick.tsx`), on every screen: it follows the live aim
 — its tip where the spin will be struck, further back the harder the shot —
 and on a strike it draws back and drives through to meet the ball exactly as
 the windup ends.

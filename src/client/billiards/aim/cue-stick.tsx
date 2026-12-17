@@ -1,6 +1,7 @@
 /**
- * The cue, behind the cue ball, pointing along the shot — so everyone at the
- * table can see what is about to be played (game rooms).
+ * The cue: a short plain stick behind the cue ball, pointing along the shot —
+ * so everyone at the table can see what is about to be played (game rooms).
+ * Deliberately not a lifelike cue: small enough to stay out of the way.
  *
  *   - Lining up: it rests a little behind the ball, further back the harder
  *     the shot; its tip sits where the spin pad says it will meet the ball.
@@ -8,8 +9,8 @@
  *     easing out), then drives through (easing in) to meet the ball exactly
  *     at `stroke.endMs` — when the balls start to move — and fades.
  *
- * Seen from above it is a plain line along the bearing; the slight lift at
- * the butt only makes it read as a cue from the side.
+ * Seen from above it is a plain line along the bearing; it is lifted only a
+ * little at the back.
  */
 import { useFrame } from '@react-three/fiber';
 import { useRef } from 'react';
@@ -18,34 +19,18 @@ import { Quaternion, Vector3, type Group, type MeshStandardMaterial } from 'thre
 import { SPIN_LIMIT } from '../spin/model';
 import { speedToPower } from './model';
 
-/** Full length (m) and the radii at the tip and the butt. */
-const LENGTH = 1.45;
-const TIP_RADIUS = 0.0065;
-const BUTT_RADIUS = 0.0145;
-/** The butt is lifted this far above the tip's line (rad). */
-const ELEVATION = (6 * Math.PI) / 180;
+/** Length and radius of the stick (m) — about 3.7 ball diameters long. */
+const LENGTH = 0.24;
+const RADIUS = 0.005;
+const COLOR = '#f4efe2';
+/** The back end is lifted this far above the tip's line (rad). */
+const ELEVATION = (3 * Math.PI) / 180;
 /** How far from the centre the tip can meet the ball, as a share of its radius. */
 const TIP_REACH = 0.55;
 /** Share of the stroke spent drawing back. */
 const DRAW_SHARE = 0.65;
 /** How long the cue takes to fade after it meets the ball (ms). */
 const FADE_MS = 250;
-
-/** The cue's pieces from the tip back: length (m) and colour. */
-const PIECE_SPECS: readonly { length: number; color: string }[] = [
-  { length: 0.012, color: '#3d6fd1' }, // chalked tip
-  { length: 0.025, color: '#f1ede4' }, // ferrule
-  { length: 0.93, color: '#d9b77e' }, // maple shaft
-  { length: 0.03, color: '#1c1c1c' }, // joint
-  { length: 0.453, color: '#4a2716' }, // butt
-];
-/** The same, each with where it starts, measured from the tip (m). */
-const PIECES = PIECE_SPECS.map((piece, index) => ({
-  ...piece,
-  start: PIECE_SPECS.slice(0, index).reduce((sum, before) => sum + before.length, 0),
-}));
-
-const radiusAt = (fromTip: number) => TIP_RADIUS + ((BUTT_RADIUS - TIP_RADIUS) * fromTip) / LENGTH;
 
 const UP = new Vector3(0, 1, 0);
 
@@ -74,16 +59,16 @@ export function CueStick({
   stroke,
 }: CueStickProps) {
   const groupRef = useRef<Group>(null);
-  const materialRefs = useRef<(MeshStandardMaterial | null)[]>([]);
+  const materialRef = useRef<MeshStandardMaterial>(null);
 
   const power = speedToPower(speed);
-  const restGap = 0.02 + power * 0.06;
-  const drawBack = 0.06 + power * 0.16;
+  const restGap = 0.012 + power * 0.03;
+  const drawBack = 0.03 + power * 0.07;
 
   // Table (x, y) → scene (x, height, −y).
   const forward = new Vector3(Math.cos(directionRad), 0, -Math.sin(directionRad));
   const right = new Vector3(-forward.z, 0, forward.x);
-  // From the tip towards the butt: back along the shot, and up a little.
+  // From the tip towards the back end: back along the shot, and up a little.
   const back = forward
     .clone()
     .multiplyScalar(-Math.cos(ELEVATION))
@@ -120,8 +105,8 @@ export function CueStick({
     }
     group.position.copy(contact).addScaledVector(back, gap);
     group.visible = opacity > 0;
-    for (const material of materialRefs.current) {
-      if (!material) continue;
+    const material = materialRef.current;
+    if (material) {
       material.opacity = opacity;
       material.transparent = opacity < 1;
     }
@@ -129,24 +114,11 @@ export function CueStick({
 
   return (
     <group ref={groupRef} quaternion={orientation}>
-      {PIECES.map((piece, index) => {
-        const { start } = piece;
-        return (
-          <mesh key={piece.color} position={[0, start + piece.length / 2, 0]} castShadow>
-            {/* Local +y runs from the tip to the butt (radiusTop is the butt end). */}
-            <cylinderGeometry
-              args={[radiusAt(start + piece.length), radiusAt(start), piece.length, 20]}
-            />
-            <meshStandardMaterial
-              ref={(material) => {
-                materialRefs.current[index] = material;
-              }}
-              color={piece.color}
-              roughness={0.5}
-            />
-          </mesh>
-        );
-      })}
+      {/* Local +y runs from the tip back. */}
+      <mesh position={[0, LENGTH / 2, 0]} castShadow>
+        <cylinderGeometry args={[RADIUS, RADIUS, LENGTH, 16]} />
+        <meshStandardMaterial ref={materialRef} color={COLOR} roughness={0.6} />
+      </mesh>
     </group>
   );
 }
