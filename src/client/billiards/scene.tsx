@@ -30,6 +30,7 @@ import type { Mesh } from 'three';
 import { isOnFelt, trayFootprint } from '@shared/billiards/game-state';
 import { DEFAULT_PARAMS, type PredictedPath, type TableConfig } from '@shared/billiards/physics';
 
+import { CueStick } from './aim/cue-stick';
 import { AimSightline } from './aim/sightline';
 import { ballSpec, PRESETS } from './config';
 import { DragSurface, useDragScope, type DragScope } from './ui';
@@ -359,17 +360,54 @@ function PredictionLines({ paths }: { paths: PredictedPath[] }) {
   );
 }
 
-/** The aim on the cloth, whenever a shot can be taken. */
+/**
+ * The aim on the table: the sightline whenever this tab can shoot; in a game
+ * also the cue — following the shooter's live aim on everyone else's screen —
+ * and, once struck, the cue's stroke on every screen.
+ */
 function Aim({ sim }: { sim: BilliardsSim }) {
-  const cue = activeAimCue(sim);
-  if (!cue) return null;
+  const { stroke } = sim;
+  if (stroke) {
+    const ball = sim.snapshot.find((b) => b.id === stroke.ballId);
+    if (!ball) return null;
+    return (
+      <CueStick
+        ball={ball.position}
+        ballRadius={BALL_RADIUS}
+        directionRad={stroke.directionRad}
+        speed={stroke.speed}
+        topspin={stroke.topspin}
+        sidespin={stroke.sidespin}
+        stroke={stroke}
+      />
+    );
+  }
+
+  const mine = activeAimCue(sim);
+  const remote = sim.remoteAim;
+  const cueBall = sim.snapshot.find((b) => b.id === sim.cueBallId);
+  const aim = mine ? sim.shot : remote;
+  const cue = mine ?? (remote && cueBall && !cueBall.potted ? cueBall : null);
+  if (!aim || !cue) return null;
   return (
-    <AimSightline
-      cue={cue}
-      directionDeg={sim.shot.directionDeg}
-      speed={sim.shot.speed}
-      ballRadius={BALL_RADIUS}
-    />
+    <>
+      <AimSightline
+        cue={cue}
+        directionDeg={aim.directionDeg}
+        speed={aim.speed}
+        ballRadius={BALL_RADIUS}
+      />
+      {sim.kind === 'game' && (
+        <CueStick
+          ball={cue.position}
+          ballRadius={BALL_RADIUS}
+          directionRad={(aim.directionDeg * Math.PI) / 180}
+          speed={aim.speed}
+          topspin={aim.topspin}
+          sidespin={aim.sidespin}
+        />
+      )}
+    </>
   );
 }
 

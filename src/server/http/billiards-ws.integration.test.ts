@@ -42,6 +42,13 @@ async function strike(id: string, cookie = alice, instance = app): Promise<void>
 }
 
 const subscribe = (roomId: string) => ({ type: 'subscribe', channel: 'billiards', roomId });
+const aimMessage = (roomId: string, directionDeg: number) => ({
+  type: 'aim',
+  channel: 'billiards',
+  roomId,
+  playerId: 'player-one',
+  aim: { directionDeg, speed: 2, topspin: 10, sidespin: -5 },
+});
 
 describe('billiards live feed', () => {
   test('a whole shot produces exactly two frames: the strike echo and the at-rest state', async () => {
@@ -133,6 +140,57 @@ describe('billiards live feed', () => {
     expect(feed.frames[0]!.snapshot.match!.players).toEqual([{ playerId: 'player-one', seat: 1 }]);
   });
 
+  test("the shooter's aim reaches everyone following the room, and only them", async () => {
+    const { body } = await api<BilliardsRoomSnapshot>(app, 'POST', '/api/billiards/rooms', {
+      body: { kind: 'game', variant: 'carom' },
+    });
+    const id = body.room.id;
+    const shooter = await openFeed(app);
+    const watcher = await openFeed(app);
+    const elsewhere = await openFeed(app);
+    shooter.send(subscribe(id));
+    watcher.send(subscribe(id));
+    elsewhere.send(subscribe(await newLab()));
+    await Bun.sleep(50);
+
+    shooter.send(aimMessage(id, 30));
+    await waitFor(() => watcher.aims.length >= 1);
+    // Faster than the server lets through: dropped.
+    shooter.send(aimMessage(id, 31));
+    await Bun.sleep(150);
+    shooter.send(aimMessage(id, 45));
+    await waitFor(() => watcher.aims.length >= 2);
+    await Bun.sleep(100);
+
+    expect(watcher.aims.map((frame) => frame.aim.directionDeg)).toEqual([30, 45]);
+    expect(watcher.aims[0]).toEqual({
+      channel: 'billiards',
+      roomId: id,
+      aim: { playerId: 'player-one', directionDeg: 30, speed: 2, topspin: 10, sidespin: -5 },
+    });
+    expect(watcher.frames).toHaveLength(0); // an aim is not a room update
+    expect(elsewhere.aims).toHaveLength(0);
+    shooter.close();
+    watcher.close();
+    elsewhere.close();
+  });
+
+  test('an aim for a room the socket does not follow is dropped', async () => {
+    const { body } = await api<BilliardsRoomSnapshot>(app, 'POST', '/api/billiards/rooms', {
+      body: { kind: 'game', variant: 'carom' },
+    });
+    const id = body.room.id;
+    const outsider = await openFeed(app);
+    const watcher = await openFeed(app);
+    watcher.send(subscribe(id));
+    await Bun.sleep(50);
+    outsider.send(aimMessage(id, 30));
+    await Bun.sleep(150);
+    outsider.close();
+    watcher.close();
+    expect(watcher.aims).toHaveLength(0);
+  });
+
   test('malformed inbound messages are ignored without killing the socket', async () => {
     const id = await newLab();
     const feed = await openFeed(app, alice);
@@ -167,6 +225,18 @@ describe('across instances', () => {
       await waitFor(() => feed.frames.length >= 2);
       feed.close();
       expect(feed.frames.map((f) => f.snapshot.phase)).toEqual(['running', 'idle']);
+
+      // An aim sent to one instance reaches a follower on the other.
+      const shooter = await openFeed(a, a.member('alice'));
+      const watcher = await openFeed(b, b.member('alice'));
+      shooter.send(subscribe(id));
+      watcher.send(subscribe(id));
+      await Bun.sleep(50);
+      shooter.send(aimMessage(id, 90));
+      await waitFor(() => watcher.aims.length >= 1);
+      shooter.close();
+      watcher.close();
+      expect(watcher.aims[0]!.aim.directionDeg).toBe(90);
     } finally {
       await a.stop();
       await b.stop();

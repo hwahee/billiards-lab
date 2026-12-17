@@ -51,16 +51,19 @@ import {
   type BallState,
   type PhysicsParams,
 } from '@shared/billiards/physics';
-import type {
-  BilliardsCommand,
-  BilliardsLiveMessage,
-  BilliardsMatch,
-  BilliardsPlayer,
-  BilliardsRoomSnapshot,
-  PlayerSeat,
-  RoomKind,
-  RoomPhase,
-  WsSubscription,
+import {
+  STRIKE_WINDUP_MS,
+  type BilliardsAim,
+  type BilliardsCommand,
+  type BilliardsLiveMessage,
+  type BilliardsMatch,
+  type BilliardsPlayer,
+  type BilliardsRoomSnapshot,
+  type PlayerSeat,
+  type RoomKind,
+  type RoomPhase,
+  type WsAim,
+  type WsSubscription,
 } from '@shared/billiards/room';
 import type { MatchRules } from '@shared/billiards/rules';
 
@@ -84,6 +87,31 @@ const REPLAY_MAX_LAG_S = 1;
 const PLACE_SYNC_MS = 120;
 /** Debounce for slider → params / simSpeed commands. */
 const TUNING_DEBOUNCE_MS = 250;
+/** The shooter's aim goes out at most this often while it changes… */
+const AIM_SEND_MS = 100;
+/** …and again this often while it does not (for screens that just arrived). */
+const AIM_HEARTBEAT_MS = 2000;
+/** The cue stays this long after its stroke reaches the ball. */
+const CUE_STROKE_LINGER_MS = 250;
+
+/** Another player's aim while they line up a game shot (relayed over /ws). */
+type RemoteAim = BilliardsAim & { playerId: string };
+
+/**
+ * The cue's stroke before a game shot sets the balls moving, on every
+ * screen. Times are `performance.now()`; the balls start at `endMs`.
+ */
+interface CueStroke {
+  ballId: string;
+  /** From the struck ball's velocity — the server's, so the same everywhere. */
+  directionRad: number;
+  speed: number;
+  /** Where the tip meets the ball, from the aim when this screen knew it. */
+  topspin: number;
+  sidespin: number;
+  startMs: number;
+  endMs: number;
+}
 
 /**
  * This tab's player identity. sessionStorage is per-tab, so two tabs of the
@@ -167,6 +195,13 @@ export interface BilliardsSim {
   leave: () => void;
   /** Once the game is over: play again, same seats (seated players). */
   rematch: () => void;
+  /**
+   * Game rooms, while the table waits: the aim of the player whose turn it
+   * is, live, when that is someone else. Null otherwise.
+   */
+  remoteAim: RemoteAim | null;
+  /** Game rooms: the cue's stroke while a strike winds up, on every screen. */
+  stroke: CueStroke | null;
   // Render-loop interface (stable refs; no React re-renders involved).
   /** Latest local game state (drag checks, pot detection). */
   gameRef: RefObject<BilliardsGameState>;
@@ -205,10 +240,31 @@ function isBilliardsLiveMessage(value: unknown): value is BilliardsLiveMessage {
     value.channel === 'billiards' &&
     'roomId' in value &&
     typeof value.roomId === 'string' &&
-    'snapshot' in value &&
-    typeof value.snapshot === 'object'
+    (('snapshot' in value && typeof value.snapshot === 'object') ||
+      ('aim' in value && typeof value.aim === 'object'))
   );
 }
+
+/** The ball a strike just set moving (the only one moving at that instant). */
+function struckBall(balls: readonly BallState[]): BallState | null {
+  let best: BallState | null = null;
+  let bestSpeed = 0;
+  for (const ball of balls) {
+    const speed = Math.hypot(ball.velocity.x, ball.velocity.y);
+    if (!ball.potted && speed > bestSpeed) {
+      best = ball;
+      bestSpeed = speed;
+    }
+  }
+  return best;
+}
+
+const aimOf = (shot: ShotSettings): BilliardsAim => ({
+  directionDeg: shot.directionDeg,
+  speed: shot.speed,
+  topspin: shot.topspin,
+  sidespin: shot.sidespin,
+});
 
 /** Answers that will not change by asking again: stop and show the room as unavailable. */
 function isFinalRefusal(error: unknown): error is ApiRequestError {
@@ -238,6 +294,8 @@ export function useBilliardsSim({
   const [activeSeat, setActiveSeat] = useState<PlayerSeat>(1);
   const [ballInHand, setBallInHand] = useState(false);
   const [rules, setRules] = useState<MatchRules | null>(null);
+  const [remoteAim, setRemoteAim] = useState<RemoteAim | null>(null);
+  const [stroke, setStroke] = useState<CueStroke | null>(null);
   const [playerId] = useState(getPlayerId);
 
   // Placeholder until the first server snapshot arrives (same initial rack).
@@ -266,58 +324,112 @@ export function useBilliardsSim({
   const ballInHandRef = useRef(false);
   const winnerRef = useRef<PlayerSeat | null>(null);
   const loadedRef = useRef(false);
+  const socketRef = useRef<WebSocket | null>(null);
+  const shotRef = useRef(shot);
+  const remoteAimRef = useRef<RemoteAim | null>(null);
+  const lastAimSentMsRef = useRef(-Infinity);
+  // A game strike: the balls stay put until then (performance.now()).
+  const strikeHoldUntilRef = useRef<number | null>(null);
 
   /** Unconditionally makes `snap` the local truth (with the rebase rule). */
-  const adoptSnapshot = useCallback((snap: BilliardsRoomSnapshot) => {
-    const generationChanged = snap.generation !== generationRef.current;
-    const localSimTime = gameRef.current.simTime;
+  const adoptSnapshot = useCallback(
+    (snap: BilliardsRoomSnapshot) => {
+      const generationChanged = snap.generation !== generationRef.current;
+      const localSimTime = gameRef.current.simTime;
 
-    pendingFinalRef.current = null;
-    loadedRef.current = true;
-    generationRef.current = snap.generation;
-    gameRef.current = snap.table.game;
-    variantRef.current = snap.variant;
-    phaseRef.current = snap.phase;
-    replayParamsRef.current = snap.params;
-    replaySimSpeedRef.current = snap.simSpeed;
-    replayAccumulatorRef.current = 0;
+      pendingFinalRef.current = null;
+      loadedRef.current = true;
+      generationRef.current = snap.generation;
+      gameRef.current = snap.table.game;
+      variantRef.current = snap.variant;
+      phaseRef.current = snap.phase;
+      replayParamsRef.current = snap.params;
+      replaySimSpeedRef.current = snap.simSpeed;
+      replayAccumulatorRef.current = 0;
 
-    // Rebase: a running snapshot behind our replay clock (params change,
-    // tray settle, watchdog poll response) is fast-forwarded to the local
-    // clock — deterministic, so the rendered balls don't move. The shared
-    // rest rule keeps the fast-forward from running past the shot's end.
-    if (!generationChanged && snap.phase === 'running' && localSimTime > snap.table.game.simTime) {
-      advanceUntilRest(
-        gameRef.current,
-        GAME_PRESETS[snap.variant].table,
-        snap.params,
-        Math.round((localSimTime - snap.table.game.simTime) / SIM_DT),
-      );
-    }
+      // Rebase: a running snapshot behind our replay clock (params change,
+      // tray settle, watchdog poll response) is fast-forwarded to the local
+      // clock — deterministic, so the rendered balls don't move. The shared
+      // rest rule keeps the fast-forward from running past the shot's end.
+      if (
+        !generationChanged &&
+        snap.phase === 'running' &&
+        localSimTime > snap.table.game.simTime
+      ) {
+        advanceUntilRest(
+          gameRef.current,
+          GAME_PRESETS[snap.variant].table,
+          snap.params,
+          Math.round((localSimTime - snap.table.game.simTime) / SIM_DT),
+        );
+      }
 
-    setLoad({ status: 'ready' });
-    setVariantState(snap.variant);
-    setPhaseState(snap.phase);
-    setGameGeneration(snap.generation);
-    if (!paramsTimerRef.current) {
-      physicsRef.current = snap.params;
-      setPhysicsState(snap.params);
-    }
-    if (!simSpeedTimerRef.current) setSimSpeedState(snap.simSpeed);
-    setSnapshot(cloneBalls(gameRef.current.balls));
-    setSimTime(gameRef.current.simTime);
-    setEvents(gameRef.current.events);
-    const nextPlayers = snap.match?.players ?? [];
-    const nextActiveSeat = snap.match?.activeSeat ?? 1;
-    playersRef.current = nextPlayers;
-    activeSeatRef.current = nextActiveSeat;
-    setPlayers(nextPlayers);
-    setActiveSeat(nextActiveSeat);
-    ballInHandRef.current = snap.match?.ballInHand ?? false;
-    setBallInHand(ballInHandRef.current);
-    winnerRef.current = snap.match?.winner ?? null;
-    setRules(snap.match ? rulesOf(snap.match) : null);
-  }, []);
+      setLoad({ status: 'ready' });
+      setVariantState(snap.variant);
+      setPhaseState(snap.phase);
+      setGameGeneration(snap.generation);
+      if (!paramsTimerRef.current) {
+        physicsRef.current = snap.params;
+        setPhysicsState(snap.params);
+      }
+      if (!simSpeedTimerRef.current) setSimSpeedState(snap.simSpeed);
+      setSnapshot(cloneBalls(gameRef.current.balls));
+      setSimTime(gameRef.current.simTime);
+      setEvents(gameRef.current.events);
+      const nextPlayers = snap.match?.players ?? [];
+      const nextActiveSeat = snap.match?.activeSeat ?? 1;
+      playersRef.current = nextPlayers;
+      activeSeatRef.current = nextActiveSeat;
+      setPlayers(nextPlayers);
+      setActiveSeat(nextActiveSeat);
+      ballInHandRef.current = snap.match?.ballInHand ?? false;
+      setBallInHand(ballInHandRef.current);
+      winnerRef.current = snap.match?.winner ?? null;
+      setRules(snap.match ? rulesOf(snap.match) : null);
+
+      // An aim only counts while its player has the turn.
+      const shooterId = nextPlayers.find((p) => p.seat === nextActiveSeat)?.playerId;
+      if (remoteAimRef.current && remoteAimRef.current.playerId !== shooterId) {
+        remoteAimRef.current = null;
+        setRemoteAim(null);
+      }
+
+      // A game strike winds up first: hold the replay and play the cue's
+      // stroke. The same shot's snapshot arrives more than once (command
+      // answer, /ws, watchdog), each with less windup left — keep the earliest
+      // end, never push it back.
+      const nowMs = performance.now();
+      const holding = strikeHoldUntilRef.current !== null && strikeHoldUntilRef.current > nowMs;
+      if (snap.phase === 'running' && snap.windupMs > 0) {
+        const endMs = nowMs + snap.windupMs;
+        if (holding) {
+          const earliest = Math.min(strikeHoldUntilRef.current!, endMs);
+          strikeHoldUntilRef.current = earliest;
+          setStroke((current) => current && { ...current, endMs: earliest });
+        } else {
+          strikeHoldUntilRef.current = endMs;
+          const ball = struckBall(snap.table.game.balls);
+          const mine = shooterId === playerId;
+          const tip = mine ? aimOf(shotRef.current) : remoteAimRef.current;
+          setStroke(
+            ball && {
+              ballId: ball.id,
+              directionRad: Math.atan2(ball.velocity.y, ball.velocity.x),
+              speed: Math.hypot(ball.velocity.x, ball.velocity.y),
+              topspin: tip?.topspin ?? 0,
+              sidespin: tip?.sidespin ?? 0,
+              startMs: endMs - STRIKE_WINDUP_MS,
+              endMs,
+            },
+          );
+        }
+      } else if (snap.phase !== 'running') {
+        strikeHoldUntilRef.current = null;
+        setStroke(null);
+      }
+    },
+    [playerId],
+  );
 
   const applySnapshot = useCallback(
     (snap: BilliardsRoomSnapshot, options: { fromWatchdog?: boolean } = {}) => {
@@ -435,6 +547,7 @@ export function useBilliardsSim({
     const connect = () => {
       const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
       socket = new WebSocket(`${protocol}://${window.location.host}/ws`);
+      socketRef.current = socket;
       socket.onopen = () => {
         wsConnectedRef.current = true;
         const subscribe: WsSubscription = { type: 'subscribe', channel: 'billiards', roomId };
@@ -448,6 +561,12 @@ export function useBilliardsSim({
           return;
         }
         if (!isBilliardsLiveMessage(message) || message.roomId !== roomId) return;
+        if ('aim' in message) {
+          if (message.aim.playerId === playerId) return; // our own, echoed
+          remoteAimRef.current = message.aim;
+          setRemoteAim(message.aim);
+          return;
+        }
         // Our own drag echoes arrive slightly stale; local state is ahead.
         if (performance.now() - lastLocalPlaceMsRef.current < PLACE_ECHO_SUPPRESS_MS) return;
         applySnapshot(message.snapshot);
@@ -464,8 +583,9 @@ export function useBilliardsSim({
       wsConnectedRef.current = false;
       if (retryTimer) clearTimeout(retryTimer);
       socket?.close();
+      socketRef.current = null;
     };
-  }, [applySnapshot, roomId]);
+  }, [applySnapshot, playerId, roomId]);
 
   // Give the seat up when the tab goes away. `keepalive` lets the leave
   // outlive the page; SPA navigation within the app keeps the seat — the
@@ -625,8 +745,11 @@ export function useBilliardsSim({
       const last = replayClockMsRef.current;
       replayClockMsRef.current = nowMs;
 
-      if (phaseRef.current === 'running' && last !== null) {
+      const hold = strikeHoldUntilRef.current;
+      if (phaseRef.current === 'running' && last !== null && (hold === null || nowMs >= hold)) {
         const game = gameRef.current;
+        // The first frame after a windup counts only from the windup's end.
+        const from = hold === null ? last : Math.max(last, hold);
         if (isAtRest(game.balls, replayParamsRef.current)) {
           // Local replay finished: freeze the clock and reconcile with the
           // server's final state (the correction is ~1e-15 m — invisible).
@@ -634,7 +757,7 @@ export function useBilliardsSim({
           const final = pendingFinalRef.current;
           if (final) adoptSnapshot(final);
         } else {
-          const deltaS = Math.min((nowMs - last) / 1000, MAX_FRAME_DELTA_S);
+          const deltaS = Math.min((nowMs - from) / 1000, MAX_FRAME_DELTA_S);
           replayAccumulatorRef.current += deltaS * replaySimSpeedRef.current;
           const steps = Math.floor(replayAccumulatorRef.current / SIM_DT);
           if (steps > 0) {
@@ -665,6 +788,60 @@ export function useBilliardsSim({
   const matchActive = kind === 'game' && players.length === 2 && rules?.winner == null;
   const isMyTurn = kind === 'lab' || (matchActive && mySeat === activeSeat);
   const cueBallId = cueBallIdFor(variant, kind === 'game' ? activeSeat : null);
+
+  // The aim this tab would send, and the stroke's tip if it strikes.
+  useEffect(() => {
+    shotRef.current = shot;
+  }, [shot]);
+
+  // Share the aim while it is ours to take the shot: on every change (at
+  // most every AIM_SEND_MS, the last change always sent), and as a
+  // heartbeat for screens that join meanwhile. Never stored server-side.
+  const aiming = kind === 'game' && phase === 'idle' && isMyTurn;
+  const sendAim = useCallback(
+    (aim: BilliardsAim) => {
+      const socket = socketRef.current;
+      if (socket?.readyState !== WebSocket.OPEN) return;
+      const message: WsAim = { type: 'aim', channel: 'billiards', roomId, playerId, aim };
+      socket.send(JSON.stringify(message));
+      lastAimSentMsRef.current = performance.now();
+    },
+    [playerId, roomId],
+  );
+  useEffect(() => {
+    if (!aiming) return;
+    const aim = aimOf(shot);
+    const wait = AIM_SEND_MS - (performance.now() - lastAimSentMsRef.current);
+    // A change sooner than AIM_SEND_MS after the last send waits; a newer
+    // change cancels the wait, so the latest aim is always the one sent.
+    const trailing = wait > 0 ? setTimeout(() => sendAim(aim), wait) : undefined;
+    if (wait <= 0) sendAim(aim);
+    const heartbeat = setInterval(() => sendAim(aim), AIM_HEARTBEAT_MS);
+    return () => {
+      clearTimeout(trailing);
+      clearInterval(heartbeat);
+    };
+  }, [aiming, sendAim, shot]);
+
+  // The cue goes once its stroke has met the ball.
+  useEffect(() => {
+    if (!stroke) return;
+    const timer = setTimeout(
+      () => setStroke(null),
+      Math.max(0, stroke.endMs + CUE_STROKE_LINGER_MS - performance.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [stroke]);
+
+  const shooterId = players.find((p) => p.seat === activeSeat)?.playerId;
+  const shownRemoteAim =
+    kind === 'game' &&
+    phase === 'idle' &&
+    remoteAim !== null &&
+    remoteAim.playerId === shooterId &&
+    remoteAim.playerId !== playerId
+      ? remoteAim
+      : null;
 
   return {
     roomId,
@@ -703,6 +880,8 @@ export function useBilliardsSim({
     join,
     leave,
     rematch,
+    remoteAim: shownRemoteAim,
+    stroke,
     gameRef,
     renderBalls,
   };

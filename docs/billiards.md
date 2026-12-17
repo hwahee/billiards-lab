@@ -36,7 +36,7 @@ played back in 3D. Because the engine is a fixed-timestep pure function, the
 | Scoreboard, last call, game over                                | `src/client/billiards/match-board.tsx`                                     |
 | Shot deck (spin pad, aim pad, Strike)                           | `src/client/billiards/shot-deck.tsx`                                       |
 | Spin pad and its model (square pad, swerve)                     | `src/client/billiards/spin/`                                               |
-| Aim pad (wheel + hub), sightline, aim model                     | `src/client/billiards/aim/`                                                |
+| Aim pad (wheel + hub), sightline, cue, aim model                | `src/client/billiards/aim/`                                                |
 | UI substrate (HUD layer, scene drag, fine-adjust drag)          | `src/client/billiards/ui/`                                                 |
 | 3D scene (table, pockets, balls, sightline, prediction lines)   | `src/client/billiards/scene.tsx`                                           |
 | Lab panel (table, simulation, physics)                          | `src/client/billiards/controls.tsx`                                        |
@@ -122,6 +122,27 @@ initial conditions) and the at-rest snapshot (authoritative final positions
   materializes the same rest state, and clients replay the shot locally
   anyway. Cross-engine floating point (Bun/JSC vs. V8) agrees to ~1e-15 m over
   a full break shot, so a client can replay the identical trajectory locally.
+
+**A game strike winds up first.** So that the other player and the
+spectators see a shot coming, a game's strike anchors the timeline
+`STRIKE_WINDUP_MS` (700 ms) in the future: the cue ball gets its velocity at
+once, but `materialize` leaves a room alone until the anchor (it must not
+re-anchor to "now", or the windup would never end), and `restAtMs` already
+counts from the anchor. Every snapshot carries `windupMs`, the windup left at
+the moment it was taken. A client holds its replay until then — keeping the
+earliest end when the same shot's snapshot arrives again — and every screen
+plays the cue's stroke meanwhile (`aim/cue-stick.tsx`). Labs strike at once.
+
+**The shooter's aim is relayed live, never stored.** While it is a game
+tab's turn and the table waits, it sends its shot settings over `/ws`
+(`{type:'aim',channel:'billiards',roomId,playerId,aim}`) when they change, at
+most every 100 ms, and every 2 s as a heartbeat for screens that join. The
+server accepts an aim only from a socket that follows that room, drops a
+socket's aims closer than 50 ms, and fans it out over the pub/sub bus
+(`CHANNELS.billiardsAim`) as an aim frame next to the snapshot frames. It
+does not check `playerId`; receivers show an aim only while its player has
+the turn (it names a seat, it is not proof of who sent it). The other screens
+draw that aim as the sightline and the cue at the cue ball.
 
 Rendering (input replication / local replay): each client adopts arriving
 snapshots — command echoes, `/ws` pushes, and a watchdog poll while
@@ -356,12 +377,14 @@ Everything a shot needs is on one card under the view, the **shot deck**
   radius) a finger's bearing swings wildly, so it does not turn the wheel.
   There is no angle readout.
 - **Strike** is a small, flat button under the aim pad that says only
-  "Strike"; its bottom edge shows the power colour. When this tab cannot strike it says why — their turn, pick a seat
-  (it then opens the seats sheet), rolling, place the cue ball — and the
-  other controls dim.
+  "Strike"; its bottom edge shows the power colour. When this tab cannot strike it says why — their turn, rolling, place the
+  cue ball, game over — and the other controls dim.
 
 The deck has its own row under the canvas, so it never covers a ball and
-does not move when the turn changes. A phone held sideways (landscape, at
+does not move when the turn changes. It is only for the players: a game's
+spectator (no seat) gets no deck, no prediction toggle and no ball-in-hand
+hint — just the table, the scoreboard and the last call, plus a "pick a seat"
+button at the bottom of the view while a seat is free. A phone held sideways (landscape, at
 most 30rem high) splits it into two columns either side of the view: spin
 under the left thumb, the stroke under the right. A large screen shows the
 same deck, bigger. The rest of the UI is at the top of the view (see the
@@ -411,7 +434,11 @@ camera controls stand down. `ui/drag.tsx` makes that explicit — a drag is
 claimed by name, the scene reads whether anything is claimed to toggle
 `OrbitControls`, and a release anywhere (even off the canvas) ends it. On
 the cloth the aim is shown as a sightline from the cue ball
-(`aim/sightline.tsx`), feedback only.
+(`aim/sightline.tsx`), feedback only. In a game a short plain stick — the cue —
+is drawn behind the cue ball too (`aim/cue-stick.tsx`), on every screen: it follows the live aim
+— its tip where the spin will be struck, further back the harder the shot —
+and on a strike it draws back and drives through to meet the ball exactly as
+the windup ends.
 
 ## Engine cost (read before "tidying" the hot path)
 

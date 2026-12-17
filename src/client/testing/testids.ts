@@ -90,6 +90,8 @@ export const TESTID = {
     signIn: 'billiards.room.sign-in',
     retry: 'billiards.room.retry',
     seatsButton: 'billiards.hud.seats',
+    /** A spectator's "pick a seat", while a seat is free. */
+    takeSeat: 'billiards.hud.take-seat',
     seatsSheet: 'billiards.sheet.seats',
     controlsButton: 'billiards.hud.controls',
     controlsSheet: 'billiards.sheet.controls',

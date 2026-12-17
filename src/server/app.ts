@@ -4,7 +4,13 @@
  * ephemeral port. The static client routes are added only by the real
  * entrypoint (src/server/index.ts).
  */
-import { wsSubscriptionValidator, type BilliardsLiveMessage } from '@shared/billiards/room';
+import {
+  wsAimValidator,
+  wsSubscriptionValidator,
+  type BilliardsAimMessage,
+  type BilliardsLiveMessage,
+  type WsAim,
+} from '@shared/billiards/room';
 
 import { readCaller, type Caller } from './auth/session';
 import type { Container } from './container';
@@ -25,6 +31,11 @@ import type { BilliardsRoomUpdate } from './services/billiards/room-service';
 const WS_TOPIC_TODOS = 'ws.todos';
 /** Server-side WebSocket topic streaming one billiards room's snapshots (opt-in per socket). */
 const billiardsTopic = (roomId: string) => `ws.billiards.${roomId}`;
+/** A socket's aims closer together than this are dropped (the client sends at most every 100 ms). */
+const AIM_MIN_INTERVAL_MS = 50;
+
+/** What crosses the pub/sub bus for a relayed aim. */
+type BilliardsAimUpdate = Omit<BilliardsAimMessage, 'channel'>;
 
 /**
  * A `/ws` socket: todo events always, plus the live feed of at most one
@@ -35,6 +46,8 @@ interface TodosSocketData {
   kind: 'todos';
   caller: Caller;
   billiardsRoomId: string | null;
+  /** When this socket last had an aim relayed (rate limit). */
+  lastAimAtMs: number;
 }
 
 /** What each socket carries — which endpoint it was opened on decides the rest. */
@@ -56,6 +69,23 @@ export function buildApp(container: Container, state: AppState) {
     ws.unsubscribe(billiardsTopic(roomId));
     ws.data.billiardsRoomId = null;
     container.billiardsRooms().unwatch(roomId);
+  };
+
+  /**
+   * Passes a shooter's aim on to everyone following the room (every
+   * instance, via pub/sub). Only from a socket that follows that room — the
+   * same check that let it see the room — and rate-limited per socket.
+   */
+  const relayAim = (ws: Bun.ServerWebSocket<TodosSocketData>, message: WsAim) => {
+    if (ws.data.billiardsRoomId !== message.roomId) return;
+    const nowMs = Date.now();
+    if (nowMs - ws.data.lastAimAtMs < AIM_MIN_INTERVAL_MS) return;
+    ws.data.lastAimAtMs = nowMs;
+    const update: BilliardsAimUpdate = {
+      roomId: message.roomId,
+      aim: { ...message.aim, playerId: message.playerId },
+    };
+    void container.pubsub().publish(CHANNELS.billiardsAim, update);
   };
 
   /** Moves the socket's billiards feed to `roomId` — if the caller may see that room. */
@@ -94,7 +124,12 @@ export function buildApp(container: Container, state: AppState) {
       /** WebSocket endpoint: pushes `{action, todoId}` on every todo change. */
       '/ws': (req: Bun.BunRequest<'/ws'>, server: Bun.Server<SocketData>) =>
         server.upgrade(req, {
-          data: { kind: 'todos', caller: readCaller(req, container.config), billiardsRoomId: null },
+          data: {
+            kind: 'todos',
+            caller: readCaller(req, container.config),
+            billiardsRoomId: null,
+            lastAimAtMs: 0,
+          },
         })
           ? undefined
           : new Response('WebSocket upgrade required', { status: 426 }),
@@ -123,16 +158,22 @@ export function buildApp(container: Container, state: AppState) {
           void container.chatGateway().message(ws, raw);
           return;
         }
-        // On a todos socket the only inbound protocol is the billiards opt-in.
+        // On a todos socket the only inbound protocol is billiards: the
+        // opt-in to a room's feed, and the shooter's aim for that room.
         let payload: unknown;
         try {
           payload = JSON.parse(String(raw));
         } catch {
           return; // not part of the protocol — ignore
         }
+        const todosSocket = ws as Bun.ServerWebSocket<TodosSocketData>;
+        const aim = wsAimValidator.safeParse(payload);
+        if (aim.ok) {
+          relayAim(todosSocket, aim.value);
+          return;
+        }
         const parsed = wsSubscriptionValidator.safeParse(payload);
         if (!parsed.ok) return;
-        const todosSocket = ws as Bun.ServerWebSocket<TodosSocketData>;
         const { type, roomId } = parsed.value;
         if (type === 'subscribe') void followBilliards(todosSocket, roomId);
         else if (todosSocket.data.billiardsRoomId === roomId) unfollowBilliards(todosSocket);
@@ -166,6 +207,11 @@ export async function bridgePubSubToWebSocket(
     await container.pubsub().subscribe(CHANNELS.billiardsUpdated, (message) => {
       const { roomId, snapshot } = message as BilliardsRoomUpdate;
       const frame: BilliardsLiveMessage = { channel: 'billiards', roomId, snapshot };
+      server.publish(billiardsTopic(roomId), JSON.stringify(frame));
+    }),
+    await container.pubsub().subscribe(CHANNELS.billiardsAim, (message) => {
+      const { roomId, aim } = message as BilliardsAimUpdate;
+      const frame: BilliardsLiveMessage = { channel: 'billiards', roomId, aim };
       server.publish(billiardsTopic(roomId), JSON.stringify(frame));
     }),
   ];

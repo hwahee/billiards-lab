@@ -118,14 +118,15 @@ export class BilliardsRooms {
       if (caller.kind === 'member') ownerId = caller.userId;
     }
     for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt += 1) {
+      const nowMs = this.now();
       const record = createRoomRecord({
         id: newRoomId(),
         kind: input.kind,
         variant: input.variant ?? 'carom',
         ownerId,
-        nowMs: this.now(),
+        nowMs,
       });
-      if (await this.deps.store.create(record)) return toSnapshot(record);
+      if (await this.deps.store.create(record)) return toSnapshot(record, nowMs);
     }
     throw new Error('could not allocate a billiards room id');
   }
@@ -149,7 +150,8 @@ export class BilliardsRooms {
   async snapshot(id: string, caller: Caller): Promise<BilliardsRoomSnapshot> {
     const record = await this.load(id);
     assertCanUse(record, caller);
-    return toSnapshot(materialize(record, this.now()));
+    const nowMs = this.now();
+    return toSnapshot(materialize(record, nowMs), nowMs);
   }
 
   /**
@@ -167,7 +169,7 @@ export class BilliardsRooms {
       apply(next, nowMs);
       next.version = stored.version + 1;
       if (await this.deps.store.replace(next, stored.version)) {
-        const snapshot = toSnapshot(next);
+        const snapshot = toSnapshot(next, nowMs);
         this.deps.publish({ roomId: id, snapshot });
         this.scheduleRest(next);
         return snapshot;
@@ -254,14 +256,15 @@ export class BilliardsRooms {
       for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS && !this.disposed; attempt += 1) {
         const stored = await this.deps.store.get(id);
         if (stored?.timeline.phase !== 'running') return; // gone, paused or already settled
-        const next = materialize(stored, this.now());
+        const nowMs = this.now();
+        const next = materialize(stored, nowMs);
         if (next.timeline.phase === 'running') {
           this.scheduleRest(next); // woke a little early
           return;
         }
         next.version = stored.version + 1;
         if (await this.deps.store.replace(next, stored.version)) {
-          this.deps.publish({ roomId: id, snapshot: toSnapshot(next) });
+          this.deps.publish({ roomId: id, snapshot: toSnapshot(next, nowMs) });
           return;
         }
       }

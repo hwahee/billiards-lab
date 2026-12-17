@@ -4,7 +4,11 @@
  * pub/sub bus shared with other instances, and talks to it as a browser
  * would — a signed-in member (session cookie) or a guest.
  */
-import type { BilliardsLiveMessage } from '@shared/billiards/room';
+import type {
+  BilliardsAimMessage,
+  BilliardsLiveMessage,
+  BilliardsSnapshotMessage,
+} from '@shared/billiards/room';
 
 import { bridgePubSubToWebSocket, buildApp, type SocketData } from '../app';
 import { memberCookie, testOidcEnv } from '../auth/fake-issuer';
@@ -83,21 +87,28 @@ export async function api<T = unknown>(
 }
 
 export interface FeedSocket {
-  frames: BilliardsLiveMessage[];
+  /** Snapshot frames, in order. */
+  frames: BilliardsSnapshotMessage[];
+  /** Relayed aims, in order. */
+  aims: BilliardsAimMessage[];
   send: (message: unknown) => void;
   sendRaw: (text: string) => void;
   close: () => void;
 }
 
-/** Opens `/ws` (optionally signed in) and collects every billiards frame it receives. */
+/** Opens `/ws` (optionally signed in) and collects every billiards frame it receives, by kind. */
 export async function openFeed(instance: TestInstance, cookie?: string): Promise<FeedSocket> {
   const socket = new WebSocket(`${instance.url.replace('http', 'ws')}/ws`, {
     headers: cookie ? { cookie } : {},
   } as unknown as string[]);
-  const frames: BilliardsLiveMessage[] = [];
+  const frames: BilliardsSnapshotMessage[] = [];
+  const aims: BilliardsAimMessage[] = [];
   socket.onmessage = (event) => {
     const parsed = JSON.parse(String(event.data)) as { channel?: string };
-    if (parsed.channel === 'billiards') frames.push(parsed as BilliardsLiveMessage);
+    if (parsed.channel !== 'billiards') return;
+    const message = parsed as BilliardsLiveMessage;
+    if ('aim' in message) aims.push(message);
+    else frames.push(message);
   };
   await new Promise<void>((resolve, reject) => {
     socket.onopen = () => resolve();
@@ -105,6 +116,7 @@ export async function openFeed(instance: TestInstance, cookie?: string): Promise
   });
   return {
     frames,
+    aims,
     send: (message) => socket.send(JSON.stringify(message)),
     sendRaw: (text) => socket.send(text),
     close: () => socket.close(),
